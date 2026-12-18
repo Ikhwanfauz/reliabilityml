@@ -110,3 +110,31 @@ def test_monitoring_write_failure_does_not_block_prediction(
 
     assert response.status_code == 200
     assert response.json()["predicted_rul_cycles"] == 17.5
+
+
+def test_monitoring_disabled_for_missing_or_empty_setting(monkeypatch):
+    from unittest.mock import Mock
+
+    record = Mock()
+    monkeypatch.setattr(api, "get_model", lambda: FakeModel())
+    monkeypatch.setattr(api, "record_prediction", record)
+    monkeypatch.delenv("RELIABILITYML_MONITORING_DB", raising=False)
+    assert client.post("/predict", json=make_payload()).status_code == 200
+    monkeypatch.setenv("RELIABILITYML_MONITORING_DB", "")
+    assert client.post("/predict", json=make_payload()).status_code == 200
+    record.assert_not_called()
+
+
+def test_monitoring_model_uri_fallback_preserves_empty_value(monkeypatch):
+    from unittest.mock import Mock
+
+    record = Mock()
+    monkeypatch.setattr(api, "get_model", lambda: FakeModel())
+    monkeypatch.setattr(api, "record_prediction", record)
+    monkeypatch.setenv("RELIABILITYML_MONITORING_DB", "mocked.db")
+    monkeypatch.delenv("RELIABILITYML_MODEL_URI", raising=False)
+    assert client.post("/predict", json=make_payload()).status_code == 200
+    assert record.call_args.kwargs["model_uri"] == "unset"
+    monkeypatch.setenv("RELIABILITYML_MODEL_URI", "")
+    assert client.post("/predict", json=make_payload()).status_code == 200
+    assert record.call_args.kwargs["model_uri"] == ""

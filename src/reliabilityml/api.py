@@ -1,14 +1,11 @@
-import os
-from functools import lru_cache
-
-import mlflow
-import mlflow.sklearn
 import pandas as pd
 import math
 import logging
 import sqlite3
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
+from reliabilityml import config
+from reliabilityml.model_runtime import get_model
 from reliabilityml.monitoring import record_prediction
 
 from reliabilityml.features import SENSORS
@@ -28,16 +25,6 @@ class Observation(BaseModel):
 class PredictionRequest(BaseModel):
     engine_id: int = Field(gt=0)
     history: list[Observation] = Field(min_length=1)
-
-
-@lru_cache
-def get_model():
-    model_uri = os.environ.get("RELIABILITYML_MODEL_URI")
-    if not model_uri:
-        raise RuntimeError("RELIABILITYML_MODEL_URI is not set")
-
-    mlflow.set_tracking_uri("sqlite:///mlflow.db")
-    return mlflow.sklearn.load_model(model_uri)
 
 
 @app.get("/health")
@@ -95,7 +82,7 @@ def predict(request: PredictionRequest):
         "predicted_rul_cycles": round(prediction, 2),
     }
 
-    monitoring_db = os.environ.get("RELIABILITYML_MONITORING_DB")
+    monitoring_db = config.get_monitoring_db()
     if monitoring_db:
         endpoint = history.loc[history["cycle"].idxmax()]
         endpoint_inputs = {
@@ -108,7 +95,7 @@ def predict(request: PredictionRequest):
                 engine_id=result["engine_id"],
                 observed_cycle=result["observed_cycle"],
                 predicted_rul_cycles=result["predicted_rul_cycles"],
-                model_uri=os.environ.get("RELIABILITYML_MODEL_URI", "unset"),
+                model_uri=config.get_model_uri("unset"),
                 endpoint_inputs=endpoint_inputs,
             )
         except (sqlite3.Error, OSError):
@@ -123,6 +110,6 @@ def predict(request: PredictionRequest):
         result["engine_id"],
         result["observed_cycle"],
         result["predicted_rul_cycles"],
-        os.environ.get("RELIABILITYML_MODEL_URI", "unset"),
+        config.get_model_uri("unset"),
     )
     return result
