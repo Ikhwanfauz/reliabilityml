@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "dataset": "NASA C-MAPSS FD001",
+  "source": "https://data.nasa.gov/dataset/cmapss-jet-engine-simulated-data",
+  "source_verification": "NASA catalog description checked for M02-A Batch 1. Local bytes match V1 data/README.md hashes; original archive download chain is not authenticated.",
+  "files": {
+    "train_FD001.txt": {
+      "sha256": "963b5e22825b34d8b21c69e1aeb4af3e647050eb672ee8834ba4b5d91d2de0f8",
+      "rows": 20631,
+      "columns": 26,
+      "engines": 100,
+      "minimum_engine_cycles": 128,
+      "maximum_engine_cycles": 362
+    },
+    "test_FD001.txt": {
+      "sha256": "3cda7109ce17bafb5443f2ac926cfcf88154b941b8c4cf95eb55d1ddd6f52851",
+      "rows": 13096,
+      "columns": 26,
+      "engines": 100,
+      "minimum_engine_cycles": 31,
+      "maximum_engine_cycles": 303
+    },
+    "RUL_FD001.txt": {
+      "sha256": "a19c8ec94931949d0485bdc35118206e9c81c4547b422efb9cf86f4ceddbceca",
+      "rows": 100,
+      "columns": 1,
+      "engines": 100
+    }
+  },
+  "history_columns": [
+    "unit_id",
+    "cycle",
+    "setting_1",
+    "setting_2",
+    "setting_3",
+    "sensor_1",
+    "sensor_2",
+    "sensor_3",
+    "sensor_4",
+    "sensor_5",
+    "sensor_6",
+    "sensor_7",
+    "sensor_8",
+    "sensor_9",
+    "sensor_10",
+    "sensor_11",
+    "sensor_12",
+    "sensor_13",
+    "sensor_14",
+    "sensor_15",
+    "sensor_16",
+    "sensor_17",
+    "sensor_18",
+    "sensor_19",
+    "sensor_20",
+    "sensor_21"
+  ],
+  "internal_engine_column": "unit_id renamed to engine_id",
+  "schema_checks": [
+    "headerless whitespace-delimited numeric columns",
+    "all values finite",
+    "engine IDs 1..100 in each separate namespace",
+    "positive integral cycles, unique and consecutive from 1 per engine",
+    "100 finite nonnegative integral official endpoint answers in engine ID order"
+  ],
+  "target": {
+    "units": "operating cycles",
+    "cap": null,
+    "training": "engine final recorded cycle minus observed cycle",
+    "official_test": "RUL_FD001.txt row i labels test engine i at its last observed cycle",
+    "earlier_test_cycles": "not scored by this protocol",
+    "features_exclude": [
+      "rul",
+      "actual_rul",
+      "failure_cycle",
+      "final_cycle",
+      "future observations"
+    ]
+  },
+  "exposure": "The 20 validation engines and official 100-engine test have already been assessed in V1. Feature/model comparisons examined official test results. These are reused descriptive assessments, not untouched holdouts. The registered champion was subsequently trained on all 100 training engines; it is not an out-of-fold estimator for the reused training/validation partitions.",
+  "provenance": {
+    "v1_logic_commit": "3f333d351e4ef201846b589eb54107d86f762cf6",
+    "v2_implementation_baseline": "242e1630b0c92af035100b845a29cc7c3abf3a97",
+    "generator": "scripts/freeze_fd001_evaluation.py",
+    "source_hash_encoding": "SHA-256 of UTF-8 source text with LF newlines",
+    "source_sha256": {
+      "src/reliabilityml/baseline.py": "abe05138b83147f5ddcfa05f891bf26a73827be37169f98b65be42693515c0b7",
+      "src/reliabilityml/data.py": "a27144eccddf059d386a291bea47abc716ffa8f0ea06ac843b7ad67e8ff9ba90",
+      "src/reliabilityml/evaluation.py": "7e68e8a7410a1a091d79bc980d547dd9848c9b434229db8ca57e4f751ad4bbf5",
+      "src/reliabilityml/features.py": "524ea8ef0d6d85e1aadb335afd6dcaa6b26320609661ec4697c864cd4ee1703e",
+      "src/reliabilityml/windows.py": "2a732c0954b1a41069656cc0c136d266f79e1443a585a82129b78a9d28de6cf2",
+      "src/reliabilityml/model.py": "66faffa3ed6ad023b154b02537372529f0227362e6ab1fff799db5f9145f502b",
+      "src/reliabilityml/tf_model.py": "0ea2044fd6646ab656627b74ff015a27cf77e94120821ea46be2334f98bdfdb7",
+      "src/reliabilityml/evaluation_foundation.py": "75a2f8ee266f152d2ad9cf9f95f28cd72561083208cdbcaa2c1d76402f7a548f",
+      "src/reliabilityml/evaluation_metrics.py": "5f351e6790f8b8db1752022240d193ee7765bfac3cae50019ac3c6800fb4ecdb",
+      "scripts/freeze_fd001_evaluation.py": "a2105417494968e8996460bc40beeafbb027133301d9fa29a0a24520d4e214c5"
+    },
+    "runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    },
+    "raw_data": "Supplied read-only directory; no absolute path or raw data stored",
+    "nested_checksum_encoding": "SHA-256 of sorted-key compact ASCII JSON, no newline"
+  }
+}
