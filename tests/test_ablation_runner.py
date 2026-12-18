@@ -190,3 +190,42 @@ def test_preflight_blocks_pressure_without_using_gpu(monkeypatch, change, reason
     report = runner.preflight()
     assert not report["execution_ready"] and reason in report["stop_reasons"]
     assert report["gpu_used"] is False
+
+
+def test_attempt_selection_without_execution_stays_read_only(monkeypatch, tmp_path, capsys):
+    work = Mock()
+    monkeypatch.setattr(runner, "run_batch", work)
+    monkeypatch.setattr(runner, "preflight", lambda config: {"execution_ready": True})
+    monkeypatch.chdir(tmp_path)
+    assert runner.main(["--attempt-id", "attempt-2", "--phase", "full"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["attempt_id"] == "attempt-2" and report["training_executed"] is False
+    work.assert_not_called()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("arguments", [
+    ["--attempt-id", "attempt-3"],
+    ["--attempt-id", "attempt-2", "--create-attempt"],
+    ["--create-attempt", "--execute-authorized"],
+    ["--attempt-id", "attempt-2", "--create-attempt", "--resume-attempt", "--execute-authorized"],
+])
+def test_attempt_cli_rejects_unsupported_or_unapproved_activation(monkeypatch, tmp_path, arguments):
+    work = Mock()
+    monkeypatch.setattr(runner, "run_batch", work)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit): runner.main(arguments)
+    work.assert_not_called()
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("options", [
+    {"attempt_id": "attempt-2"},
+    {"attempt_id": "attempt-3", "create_attempt": True},
+    {"attempt_id": "attempt-2", "create_attempt": True, "resume_attempt": True},
+    {"create_attempt": True},
+])
+def test_library_requires_explicit_single_attempt_action_before_writes(tmp_path, options):
+    with pytest.raises(ValueError):
+        runner.run_batch(tmp_path, "full", execute_authorized=True, **options)
+    assert list(tmp_path.iterdir()) == []

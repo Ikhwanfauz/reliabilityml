@@ -21,6 +21,14 @@ FROZEN = ROOT / "configs/evaluation/fd001-v1"
 EVIDENCE = ROOT / "evidence/m02-b-batch1"
 ANCHOR = "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb"
 CASES = ("rf33", "rf48", "rf93", "ridge33")
+PILOT_ANCHORS = {
+    "budget.json": "6f9e845400504e8823f16d05e556fafe669db7bf87dcb0a2c6dd983b0933dd4a",
+    "pilot-rf33-f1.json": "23c97f9c8d57e688ac3c026e8db5d7e0362742b1c914d36e022dc6d2cf58c255",
+    "pilot-rf48-f1.json": "e37a4e7426d2e8512e295c573d6f89c152e8927197a60f53246b6327b5611ef1",
+    "pilot-rf93-f1.json": "8e713fee6039983622383a52413a4f7f9cba02a9aa85738485c38768468cc423",
+    "pilot-ridge33-f1.json": "5dbfac111ea0c59efeb3a115b0353064063da753260f8c4f0a2977e2f57508ec",
+    "pilot-summary.json": "2defbdaedcd5a819f85664363a92f9cadd5bb35da1c0661022a1010cc7db3738",
+}
 
 
 def text_hash(path):
@@ -144,6 +152,41 @@ def atomic_json(path, value):
         pass
 
 
+class ExecutionLock:
+    """OS byte lock held for an entire execution, never bypassed on contention."""
+    def __init__(self, path):
+        self.path, self.stream = Path(path), None
+        self.held = False
+
+    def __enter__(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path.is_symlink():
+            raise ValueError("Unsafe execution lock")
+        self.stream = self.path.open("a+b")
+        try:
+            if self.stream.tell() == 0:
+                self.stream.write(b"0")
+                self.stream.flush()
+            self.stream.seek(0)
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(self.stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.held = True
+            return self
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+
+    def __exit__(self, *args):
+        self.held = False
+        if self.stream is not None:
+            self.stream.close()
+            self.stream = None
+
+
 class BatchBudget:
     """Exclusive OS lock + atomic ledger; reservations are never refunded.
 
@@ -151,28 +194,24 @@ class BatchBudget:
     cumulative reservations apply. Clock rollback, corruption, changed binding
     or an interrupted case blocks continuation rather than resetting budget.
     """
-    def __init__(self, directory, binding, *, clock=time.time, monotonic=time.monotonic):
+    def __init__(self, directory, binding, *, clock=time.time, monotonic=time.monotonic, execution_lock=None, require_existing=False):
         self.root, self.binding = Path(directory), binding
         self.clock, self.monotonic = clock, monotonic
         self.lock = None
+        self.execution_lock = execution_lock
+        self.require_existing = require_existing
 
     def __enter__(self):
+        if self.require_existing and not self.root.is_dir():
+            raise RuntimeError("Missing attempt directory; never recreate it")
         self.root.mkdir(parents=True, exist_ok=True)
-        lock_path = self.root / "batch.lock"
-        if lock_path.is_symlink():
-            raise ValueError("Unsafe lock path")
-        self.lock = lock_path.open("a+b")
         try:
-            if self.lock.tell() == 0:
-                self.lock.write(b"0")
-                self.lock.flush()
-            self.lock.seek(0)
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(self.lock.fileno(), msvcrt.LK_NBLCK, 1)
+            if self.execution_lock is None:
+                self.lock = ExecutionLock(self.root / "batch.lock")
+                self.lock.__enter__()
             else:
-                import fcntl
-                fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if not isinstance(self.execution_lock, ExecutionLock) or not self.execution_lock.held or self.execution_lock.stream is None or self.execution_lock.stream.closed:
+                    raise RuntimeError("A held execution lock is required")
             if list(self.root.glob("*.pending")):
                 raise RuntimeError("Incomplete ledger/evidence write requires review")
             path = self.root / "budget.json"
@@ -183,6 +222,8 @@ class BatchBudget:
                 if self.data["version"] != 1 or self.data["binding"] != self.binding:
                     raise ValueError("Changed batch binding")
             else:
+                if self.require_existing:
+                    raise RuntimeError("Missing attempt budget; never recreate it")
                 if list(self.root.glob("*.json")):
                     raise RuntimeError("Missing budget with existing evidence")
                 now = self.clock()
@@ -192,6 +233,8 @@ class BatchBudget:
                 raise RuntimeError("Failed/interrupted case blocks automatic restart")
             self.initial_elapsed = self.clock() - self.data["started"]
             self.mono_start = self.monotonic()
+            if self.require_existing and self.wall_remaining() <= 0:
+                raise RuntimeError("Attempt budget expired")
             self.checkpoint()
             return self
         except BaseException:
@@ -209,11 +252,15 @@ class BatchBudget:
         if reserved != data["reserved_seconds"]:
             raise ValueError("Ledger reservation mismatch")
         for key, item in data["cases"].items():
-            if key not in {case_key(phase, case, fold) for phase in ("pilot", "full") for case in CASES for fold in ([1] if phase == "pilot" else [1, 2, 3])}:
+            if key not in self._allowed_cases():
                 raise ValueError("Unknown ledger case")
             expected = 65 if key.startswith("pilot-") else 245
             if item["reserved_seconds"] != expected or item["status"] not in ("RUNNING", "PASS", "FAIL"):
                 raise ValueError("Invalid case reservation/status")
+
+    def _allowed_cases(self):
+        phases = ("full",) if self.binding.get("attempt_id") == "attempt-2" else ("pilot", "full")
+        return {case_key(phase, case, fold): (60 if phase == "pilot" else 240) for phase in phases for case in CASES for fold in ([1] if phase == "pilot" else [1, 2, 3])}
 
     def wall_remaining(self):
         self._validate()
@@ -226,7 +273,7 @@ class BatchBudget:
         atomic_json(self.root / "budget.json", self.data)
 
     def begin(self, key, seconds):
-        allowed = {case_key(phase, case, fold): (60 if phase == "pilot" else 240) for phase in ("pilot", "full") for case in CASES for fold in ([1] if phase == "pilot" else [1, 2, 3])}
+        allowed = self._allowed_cases()
         if key in self.data["cases"] or type(seconds) is not int or key not in allowed or seconds != allowed[key]:
             raise ValueError("Invalid or already reserved case")
         reserve = seconds + 5
@@ -248,7 +295,7 @@ class BatchBudget:
     def __exit__(self, *args):
         if self.lock is not None:
             # Closing the OS handle releases the lock even after exceptions.
-            self.lock.close()
+            self.lock.__exit__(None, None, None)
             self.lock = None
 
 
@@ -414,6 +461,152 @@ def bindings():
     }
 
 
+def byte_hash(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def attempt_paths():
+    """Fixed approved namespace only, never a caller-supplied output path."""
+    base = ROOT / "evidence"
+    output = base / "m02-b-batch1-attempt-2"
+    claim = base / "m02-b-batch1-attempt-2.claim.json"
+    shared = base / "m02-b-execution.lock"
+    for path in (base, output, claim, shared):
+        if path.resolve() != path or not path.is_relative_to(ROOT) or path.is_symlink():
+            raise ValueError("Unsafe attempt namespace")
+    return output, claim, shared
+
+
+def verify_pilot_reference():
+    """Read six approved historical files; never enter/update their budget.
+
+    Raw-byte anchors preserve the original local evidence exactly. Its elapsed
+    budget may be expired: the completed pilot is a reference, not a budget
+    imported into the new attempt. The historical runner hash is intentionally
+    not compared to this newly reviewed attempt-support implementation.
+    """
+    if EVIDENCE.resolve() != EVIDENCE or EVIDENCE.is_symlink():
+        raise ValueError("Unsafe pilot reference")
+    if {path.name for path in EVIDENCE.iterdir()} != set(PILOT_ANCHORS):
+        raise ValueError("Original pilot file set changed")
+    for name, digest in PILOT_ANCHORS.items():
+        path = EVIDENCE / name
+        if path.is_symlink() or not path.is_file() or byte_hash(path) != digest:
+            raise ValueError("Original pilot byte integrity mismatch")
+    ledger = json.loads((EVIDENCE / "budget.json").read_text())
+    summary = json.loads((EVIDENCE / "pilot-summary.json").read_text())
+    current = bindings()
+    old = ledger["binding"]
+    if (old["config_sha256"] != current["config_sha256"] or old["frozen_checksums_sha256"] != ANCHOR
+            or old["runtime"] != current["runtime"] or summary["reproducibility"] != old
+            or summary["phase"] != "pilot" or summary["case_count"] != 4 or summary["ranking"] is not None
+            or summary["use"] != "engineering_capacity_only_not_model_selection"
+            or ledger["reserved_seconds"] != 260):
+        raise ValueError("Pilot approval/protocol binding mismatch")
+    for name in ("scripts/run_fd001_ablation.py", "src/reliabilityml/evaluation_supervisor.py"):
+        if old["source_sha256"][name] != current["source_sha256"][name]:
+            raise ValueError("Pilot execution controls changed")
+    expected = {case_key("pilot", case, 1) for case in CASES}
+    if set(ledger["cases"]) != expected:
+        raise ValueError("Incomplete pilot reference")
+    identity = None
+    for key, state in ledger["cases"].items():
+        path = EVIDENCE / (key + ".json")
+        result = json.loads(path.read_text())
+        controls = result["resources"]
+        if (state["status"] != "PASS" or state["reserved_seconds"] != 65 or state["result_sha256"] != text_hash(path)
+                or result["status"] != "PASS" or result["phase"] != "pilot" or result["fold"] != 1
+                or case_key("pilot", result["case"], 1) != key
+                or controls["timed_out"] or controls["exit_code"] != 0
+                or controls["timeout_seconds"] > 60 or controls["allowed_logical_cpus"] > 4
+                or controls["active_processes_after_cleanup"] != 0
+                or any(pool["num_threads"] > 4 for pool in result["threadpools"])):
+            raise ValueError("Pilot safety evidence mismatch")
+        this_identity = [result[name] for name in ("training_keys_sha256", "endpoint_keys_sha256", "fit_rows", "sample_count", "check_engine_ids")]
+        if identity is not None and identity != this_identity:
+            raise ValueError("Pilot eligibility mismatch")
+        identity = this_identity
+    return {
+        "directory": EVIDENCE.relative_to(ROOT).as_posix(),
+        "approved_commit": "1b6a38350719c678906d3e7d7ea96aca179ea54a",
+        "file_sha256": dict(PILOT_ANCHORS),
+    }
+
+
+def _require_shared_lock(lock):
+    if not isinstance(lock, ExecutionLock) or not lock.held or lock.path != attempt_paths()[2]:
+        raise RuntimeError("Held shared execution lock required")
+
+
+def create_attempt_2(base_binding, reference, lock, *, clock=None):
+    """Consume one creation right atomically. Partial creation is never undone."""
+    _require_shared_lock(lock)
+    clock = time.time if clock is None else clock
+    output, claim_path, _ = attempt_paths()
+    if output.exists() or claim_path.exists():
+        raise FileExistsError("Attempt 2 already claimed; creation cannot be repeated")
+    started = clock()
+    if not math.isfinite(started) or started < 0:
+        raise ValueError("Invalid attempt clock")
+    binding = {**base_binding, "attempt_id": "attempt-2", "pilot_reference": reference}
+    claim = {"schema_version": 1, "attempt_id": "attempt-2", "purpose": "separately_authorized_full_execution", "started": started, "budget_seconds": 3600, "binding": binding}
+    # O_EXCL is the durable one-use receipt. A crash/truncated receipt consumes
+    # this right; it is not deleted as an error-recovery convenience.
+    with claim_path.open("x", encoding="utf-8", newline="\n") as stream:
+        json.dump(claim, stream, indent=2, allow_nan=False)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    output.mkdir()  # Atomic exclusive directory creation, no exist_ok/reuse.
+    binding = {**binding, "claim_sha256": byte_hash(claim_path)}
+    atomic_json(output / "budget.json", {"version": 1, "binding": binding, "started": started, "last_seen": started, "reserved_seconds": 0, "cases": {}})
+    return output, binding
+
+
+def read_attempt_2(base_binding, reference, *, clock=None, worker_case=None):
+    """Validate existing state read-only; missing/expired state cannot restart."""
+    clock = time.time if clock is None else clock
+    output, claim_path, _ = attempt_paths()
+    if not output.is_dir() or not claim_path.is_file() or not (output / "budget.json").is_file():
+        raise RuntimeError("Missing attempt state; never recreate or reset it")
+    if (output / "budget.json").is_symlink() or list(output.glob("*.pending")):
+        raise RuntimeError("Incomplete or unsafe attempt state")
+    claim = json.loads(claim_path.read_text())
+    binding = {**base_binding, "attempt_id": "attempt-2", "pilot_reference": reference}
+    started = claim.get("started")
+    now = clock()
+    if type(started) not in (float, int) or not math.isfinite(started) or not math.isfinite(now):
+        raise ValueError("Invalid attempt timestamp")
+    expected = {"schema_version": 1, "attempt_id": "attempt-2", "purpose": "separately_authorized_full_execution", "started": started, "budget_seconds": 3600, "binding": binding}
+    if claim != expected or started < 0 or now < started or now - started >= 3600:
+        raise RuntimeError("Attempt claim changed, clock rolled back or budget expired")
+    binding = {**binding, "claim_sha256": byte_hash(claim_path)}
+    ledger = json.loads((output / "budget.json").read_text())
+    if ledger.get("version") != 1 or ledger.get("binding") != binding or ledger.get("started") != started:
+        raise ValueError("Attempt ledger/creation receipt mismatch")
+    if any(not key.startswith("full-") for key in ledger["cases"]):
+        raise ValueError("Attempt 2 must not import or rerun pilot cases")
+    checker = BatchBudget(output, binding, clock=lambda: now, require_existing=True)
+    checker.data = ledger
+    checker._validate()
+    for key, state in ledger["cases"].items():
+        if state["status"] == "PASS":
+            path = output / (key + ".json")
+            if path.is_symlink() or not path.is_file() or text_hash(path) != state.get("result_sha256"):
+                raise ValueError("Attempt case evidence missing or changed")
+            result = json.loads(path.read_text())
+            if result.get("status") != "PASS" or result.get("phase") != "full" or case_key("full", result.get("case"), result.get("fold")) != key or result.get("reproducibility") != binding:
+                raise ValueError("Attempt case evidence binding mismatch")
+    unfinished = [key for key, state in ledger["cases"].items() if state["status"] != "PASS"]
+    if unfinished and (unfinished != [worker_case] or ledger["cases"][worker_case]["status"] != "RUNNING"):
+        raise RuntimeError("Failed/interrupted attempt cannot automatically resume")
+    if worker_case is not None and unfinished != [worker_case]:
+        raise RuntimeError("No active reservation for this worker")
+    if len(ledger["cases"]) == 12 and not unfinished and worker_case is None:
+        raise RuntimeError("Attempt 2 completed; no further activation")
+    return output, binding
+
+
 def run_worker(raw_dir, phase, case, fold, output, timeout, binding, *, execute_authorized=False):
     if not execute_authorized:
         raise PermissionError("Explicit worker execution authorization required")
@@ -423,13 +616,16 @@ def run_worker(raw_dir, phase, case, fold, output, timeout, binding, *, execute_
     if not math.isfinite(timeout) or not 0 < timeout <= config[f"{phase}_seconds"]:
         raise ValueError("Worker exceeds case deadline")
     from reliabilityml.evaluation_supervisor import bounded_environment, supervise
-    with tempfile.TemporaryDirectory(prefix="scratch-", dir=output) as temporary:
-        scratch = Path(temporary)
+    temporary = tempfile.TemporaryDirectory(prefix="scratch-", dir=output)
+    cleanup_deadline = time.monotonic() + 5
+    try:
+        scratch = Path(temporary.name)
         spec = {"raw_dir": str(Path(raw_dir).resolve()), "phase": phase, "case": case, "fold": fold, "binding": binding, "execute_authorized": True}
         atomic_json(scratch / "spec.json", spec)
         environment = bounded_environment(ROOT, scratch, threads=4)
         environment.update(CUDA_VISIBLE_DEVICES="-1", HIP_VISIBLE_DEVICES="-1", ROCR_VISIBLE_DEVICES="-1")
         command = [sys.executable, "-B", "-m", "reliabilityml.ablation_runner", "--worker-spec", str(scratch / "spec.json"), "--execute-authorized"]
+        cleanup_deadline = time.monotonic() + timeout + 5
         resources = supervise(command, cwd=scratch, environment=environment, timeout=timeout, threads=4)
         if resources["active_processes_after_cleanup"] != 0 or resources["peak_job_commit_bytes"] <= 0:
             raise RuntimeError("Unverified resource accounting or cleanup")
@@ -439,6 +635,18 @@ def run_worker(raw_dir, phase, case, fold, output, timeout, binding, *, execute_
         else:
             result = json.loads(path.read_text())
         return {**result, "resources": resources}
+    finally:
+        # Job membership reaches zero before Windows necessarily releases the
+        # final directory handle. Retry only within the same case+cleanup cap.
+        cleanup_deadline = min(cleanup_deadline, time.monotonic() + 5)
+        while True:
+            try:
+                temporary.cleanup()
+                break
+            except PermissionError:
+                if time.monotonic() >= cleanup_deadline:
+                    raise
+                time.sleep(min(0.02, max(0, cleanup_deadline - time.monotonic())))
 
 
 def _compatible(records, result):
@@ -490,33 +698,61 @@ def summarize(records, phase):
     return output
 
 
-def run_batch(raw_dir, phase="pilot", *, execute_authorized=False):
+def run_batch(raw_dir, phase="pilot", *, execute_authorized=False, attempt_id=None, create_attempt=False, resume_attempt=False):
     if not execute_authorized:
         raise PermissionError("Separate CEO execution approval and explicit flag are required")
     config = load_config()
     if phase not in ("pilot", "full"):
         raise ValueError("Unknown phase")
-    output = EVIDENCE.resolve()
-    if output != EVIDENCE or not output.is_relative_to(ROOT):
+    if attempt_id not in (None, "attempt-2"):
+        raise ValueError("Only separately authorized attempt-2 is supported")
+    if attempt_id is None and (create_attempt or resume_attempt):
+        raise ValueError("Explicit attempt-2 selection required")
+    if attempt_id is not None and (phase != "full" or create_attempt == resume_attempt):
+        raise ValueError("Attempt 2 requires full phase and exactly one create/resume action")
+    attempt_output, _, shared_path = attempt_paths()
+    output = EVIDENCE.resolve() if attempt_id is None else attempt_output
+    if (attempt_id is None and output != EVIDENCE) or not output.is_relative_to(ROOT):
         raise ValueError("Evidence must stay inside designated V2 location")
     raw = Path(raw_dir).resolve()
     if not raw.is_dir() or raw == output or raw.is_relative_to(output) or output.is_relative_to(raw):
         raise ValueError("Separate approved read-only raw directory required")
-    binding = bindings()
-    with BatchBudget(output, binding) as budget:
+    if raw == EVIDENCE or raw.is_relative_to(EVIDENCE) or EVIDENCE.is_relative_to(raw):
+        raise ValueError("Raw inputs must be separate from historical pilot evidence")
+    with ExecutionLock(shared_path) as shared:
+        binding = bindings()
+        if attempt_id is not None:
+            reference = verify_pilot_reference()
+            if not preflight(config)["execution_ready"]:
+                raise RuntimeError("Hardware preflight blocks attempt activation")
+            if create_attempt:
+                output, binding = create_attempt_2(binding, reference, shared)
+            else:
+                output, binding = read_attempt_2(binding, reference)
+        return _run_locked_batch(raw, phase, config, output, binding, shared, attempt_id)
+
+
+def _run_locked_batch(raw, phase, config, output, binding, shared, attempt_id):
+    _require_shared_lock(shared)
+    with BatchBudget(output, binding, execution_lock=shared, require_existing=attempt_id is not None) as budget:
         records = []
         for key, state in budget.data["cases"].items():
             path = output / (key + ".json")
             if not path.is_file() or text_hash(path) != state["result_sha256"]:
                 raise ValueError("Completed evidence missing or changed")
             records.append(json.loads(path.read_text()))
-        if phase == "full":
+        if phase == "full" and attempt_id is None:
             summarize(records, "pilot")  # No gate based on pilot accuracy/ranking.
+        pending = sum(config[f"{phase}_seconds"] + 5 for fold in config[f"{phase}_folds"] for case in CASES if case_key(phase, case, fold) not in budget.data["cases"])
+        if pending > min(3600 - budget.data["reserved_seconds"], budget.wall_remaining()):
+            raise RuntimeError("Insufficient remaining budget for the complete planned matrix")
         for fold in config[f"{phase}_folds"]:
             for case in CASES:
                 key = case_key(phase, case, fold)
                 if key in budget.data["cases"]:
                     continue
+                if attempt_id is not None and verify_pilot_reference() != binding["pilot_reference"]:
+                    raise ValueError("Historical pilot reference changed")
                 hardware = preflight(config)
                 if not hardware["execution_ready"]:
                     raise RuntimeError("Resource pressure or unknown controls: execution stopped")
@@ -543,6 +779,10 @@ def run_batch(raw_dir, phase="pilot", *, execute_authorized=False):
                     raise RuntimeError("Case failed; no automatic retry or partial selection")
                 records.append(result)
         summary = summarize(records, phase)
+        if attempt_id is not None:
+            if verify_pilot_reference() != binding["pilot_reference"]:
+                raise ValueError("Historical pilot reference changed")
+            summary["attempt_id"] = attempt_id
         summary.update(reproducibility=binding, reserved_seconds=budget.data["reserved_seconds"], wall_seconds_remaining=budget.wall_remaining(), limitations=["RAM monitored, not OS-capped", "CPU affinity/pools limited to four; OS helper threads may exceed four", "Historical development exposure; no official-test selection or champion changes", "Pilot scores are not final model-selection evidence"])
         atomic_json(output / (phase + "-summary.json"), summary)
         budget.checkpoint()
@@ -554,13 +794,22 @@ def main(argv=None):
     parser.add_argument("--raw-dir", type=Path)
     parser.add_argument("--phase", choices=("pilot", "full"), default="pilot")
     parser.add_argument("--execute-authorized", action="store_true", help="Requires separate CEO execution approval")
+    parser.add_argument("--attempt-id", choices=("attempt-2",), help="One separately approved full-execution namespace")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--create-attempt", action="store_true", help="Exclusive first creation; never resets existing state")
+    actions.add_argument("--resume-attempt", action="store_true", help="Explicit resume of intact, unexpired state only")
     parser.add_argument("--worker-spec", type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.worker_spec is not None:
         if not args.execute_authorized or args.worker_spec.resolve().parent != Path.cwd().resolve():
             parser.error("Authorized supervised worker specification required")
         spec = json.loads(args.worker_spec.read_text())
-        if spec.get("execute_authorized") is not True or spec["binding"] != bindings():
+        expected_binding = bindings()
+        if spec.get("binding", {}).get("attempt_id") == "attempt-2":
+            if spec["phase"] != "full" or not Path.cwd().resolve().is_relative_to(attempt_paths()[0]):
+                parser.error("Attempt 2 worker outside its full-execution namespace")
+            _, expected_binding = read_attempt_2(expected_binding, verify_pilot_reference(), worker_case=case_key(spec["phase"], spec["case"], spec["fold"]))
+        if spec.get("execute_authorized") is not True or spec["binding"] != expected_binding:
             parser.error("Worker binding/authorization mismatch")
         try:
             result = execute_case(spec["raw_dir"], spec["phase"], spec["case"], spec["fold"], execute_authorized=True)
@@ -569,12 +818,14 @@ def main(argv=None):
         atomic_json(Path.cwd() / "worker.json", result)
         return 0 if result["status"] == "PASS" else 1
     config = load_config()
+    if (args.create_attempt or args.resume_attempt) and (not args.execute_authorized or args.attempt_id is None):
+        parser.error("Attempt creation/resume needs explicit selection and execution approval")
     if not args.execute_authorized:
-        print(json.dumps({"mode": "preflight_only", "training_executed": False, "cases": config["cases"], "pilot_folds": [1], "full_folds": [1, 2, 3], "hardware": preflight(config)}, allow_nan=False))
+        print(json.dumps({"mode": "preflight_only", "training_executed": False, "attempt_id": args.attempt_id, "cases": config["cases"], "pilot_folds": [1], "full_folds": [1, 2, 3], "hardware": preflight(config)}, allow_nan=False))
         return 0
     if args.raw_dir is None:
         parser.error("--raw-dir required for explicitly authorized execution")
-    result = run_batch(args.raw_dir, args.phase, execute_authorized=True)
+    result = run_batch(args.raw_dir, args.phase, execute_authorized=True, attempt_id=args.attempt_id, create_attempt=args.create_attempt, resume_attempt=args.resume_attempt)
     print(json.dumps(result, allow_nan=False))
     return 0
 

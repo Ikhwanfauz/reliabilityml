@@ -1,6 +1,9 @@
 # FD001 CPU feature ablation v1
 
 Implementation and synthetic verification do not authorize real-data execution.
+The original pilot completed under earlier approval; this revision only adds
+Attempt 2 support. Its implementation/testing does not create or activate a
+real Attempt 2 or authorize further training.
 The default CLI only prints a read-only hardware preflight and the matrix. It
 does not read raw FD001, create evidence, launch a worker, fit or predict.
 **Separate CEO approval is required before using `--execute-authorized`.**
@@ -67,7 +70,9 @@ minus cleanup bounds every worker deadline. Monotonic time protects an active
 session; persistent UTC timestamps detect rollback and preserve the deadline
 on restart. This conservative design can expire a batch while it is idle.
 
-An OS file lock covers the whole batch session and rejects concurrent runs;
+One shared OS file lock (`evidence/m02-b-execution.lock`) covers the whole
+execution session across the original namespace and Attempt 2; it rejects
+concurrent entry before either ledger is opened or an attempt is created.
 it releases when the process exits, including crashes. Ledger/evidence writes
 use flushed/fsynced temporary files and atomic replacement. Completed cases
 are skipped only after evidence hash verification. Configuration/source/runtime
@@ -109,3 +114,77 @@ input/schema/key mismatch, nonfinite predictions, pressure, deadline, lock or
 cleanup failure. A failed/incomplete matrix produces no final comparison.
 Budget/containment tests use synthetic clocks/processes; predictive fitting is
 mocked, and the only fitted preprocessing statistics use synthetic fixtures.
+
+## One independently authorized Attempt 2
+
+No configuration, hyperparameter, frozen-manifest or supervisor changes are
+needed. The only additional accepted namespace is `--attempt-id attempt-2`,
+for the **full** matrix. It has a fixed sibling evidence location:
+`evidence/m02-b-batch1-attempt-2/`. The original six pilot/ledger files stay
+read-only and byte-for-byte unchanged. Their approved SHA-256 byte anchors
+are pinned in runner source from checkpoint
+`1b6a38350719c678906d3e7d7ea96aca179ea54a`. Reference verification checks the
+four passed pilot cases, bound config/runtime, unchanged CLI/supervisor,
+eligible rows, deadlines, CPU controls and zero remaining child processes.
+The historical runner hash is retained as historical provenance; the new,
+reviewed runner's source hash is independently bound to Attempt 2.
+
+The original pilot's budget is never entered, checkpointed, copied or reset.
+An expired original budget can still supply verified **completed** pilot
+evidence. Only file hashes and its approved checkpoint/directory are referenced
+by the new attempt; original metrics/cases/charges are not copied into its
+ledger. The new allowance has twelve full fits only, reserving 2,940 seconds
+including cleanup. The entire pending matrix must fit both the remaining
+absolute time and reservation balance before any worker is dispatched.
+
+First creation requires **both** separate CEO execution approval and explicit
+`--create-attempt`. Under the shared execution lock, exclusive file creation
+(`open(..., 'x')`, O_EXCL) writes/fsyncs a one-use receipt at
+`evidence/m02-b-batch1-attempt-2.claim.json`; exclusive `mkdir` then creates
+the namespace. The initial ledger uses the receipt's original timestamp and
+a binding containing its exact byte hash, current sources/config/runtime and
+verified pilot reference. No old start time is extended or reused.
+
+An existing receipt OR directory rejects creation, even if empty, expired,
+corrupt or partially initialized. A crash after the receipt consumes this
+creation right; there is no automatic deletion, rollback or reconstruction.
+Deleting only the directory or budget cannot obtain a new allowance because
+the separate receipt remains. Pending writes and missing state fail closed.
+
+`--resume-attempt` is a separate, mutually exclusive action. It requires the
+same intact receipt, ledger, bindings and referenced pilot files; preserved
+birth time; verified completed-case hashes; unexpired 3,600-second deadline;
+and sufficient time for all remaining fits. It never refreshes the original
+start time/deadline or refunds reservations. A clean stop between cases can resume; a RUNNING,
+FAIL or completed attempt cannot reactivate. Interrupted in-flight work
+remains charged and blocked, with existing kill-on-close cleanup unchanged.
+Worker validation also requires the receipt-bound identity and its active
+case reservation; workers cannot use the original budget as Attempt 2 state.
+
+```powershell
+# Read-only selection: no attempt directory, receipt, lock or training created.
+python -B scripts/run_fd001_ablation.py --attempt-id attempt-2 --phase full
+# ONLY after separate CEO approval to create/execute Attempt 2:
+python -B scripts/run_fd001_ablation.py --raw-dir $env:FD001_RAW_DIR --phase full --attempt-id attempt-2 --create-attempt --execute-authorized
+# ONLY to continue the same approved, intact, unexpired allocation:
+python -B scripts/run_fd001_ablation.py --raw-dir $env:FD001_RAW_DIR --phase full --attempt-id attempt-2 --resume-attempt --execute-authorized
+```
+
+Default CLI behavior remains non-training, including with an attempt ID but
+without execution authorization. Unsupported IDs, ambiguous actions and
+creation/resume without approval flags are rejected. All four-CPU/thread,
+240-second fit, hardware pressure, source-integrity, timeout and descendant
+cleanup checks remain in force. No pilot rerun, test-set evaluation, outer
+20-engine scoring or champion promotion is added. RAM remains monitoring-only.
+Windows scratch-handle cleanup may be retried after verified job termination,
+but only within the original worker timeout plus five-second cleanup deadline;
+failure still stops execution and no cleanup exception is suppressed.
+
+Limitations: exclusive creation and fsync/atomic replacement are local
+filesystem guarantees, not immutable external audit storage. Administrator
+deletion/coordinated rewriting of **all** receipts/history, old runner binaries
+that ignore the shared lock, and storage/power failures are outside the
+trusted-operator model. No automatic repair is offered. Raw-byte pilot
+anchoring deliberately rejects even newline-only edits to original evidence.
+Testing uses only temporary synthetic pilot/attempt state and mocked workers;
+real evidence and real attempt state must not be activated during these tests.
