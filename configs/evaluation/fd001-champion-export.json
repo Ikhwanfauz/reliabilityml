@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "model_name": "ReliabilityML-FD001-RUL",
+  "model_version": "2",
+  "model_id": "m-a1b25acf5e3b414c87b28db2e7d068d7",
+  "run_id": "76f8cec63df847fd9dd0889f2253f5c2",
+  "estimator": "sklearn.ensemble.RandomForestRegressor",
+  "feature_count": 48,
+  "sklearn_version": "1.9.1",
+  "serialization": "skops",
+  "trusted_types": ["sklearn.tree._tree.Tree"],
+  "provenance": "Existing local v2 export; all file hashes matched M00-B preservation SHA-256 manifest before this runner was implemented. No registry access is needed.",
+  "training_exposure": "All 100 FD001 training engines; outer 20-engine development assessment is unavailable without an eligible held-out model.",
+  "files": {
+    "conda.yaml": "540afaff6434a31d161bd9b30d46c13bcc4a23ee8cdddc62568a04a9187f268c",
+    "input_example.json": "3a4333ba0746742ba48bd66ec282868a2fc266c54a734038338df96a2bc7e839",
+    "MLmodel": "97f5326250da503eef7adf19523907cb475c874921ae7a5f87fcbf60d2fb572b",
+    "model.skops": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661",
+    "python_env.yaml": "24657463996f3e304e5f274975f4e9a1e0ada55013230535e35379e14e6c646f",
+    "registered_model_meta": "3bc08b665a775f1ace7a0d37671456026e8b3cbfc0e0953bf5498ad36869f3bf",
+    "requirements.txt": "b1836c87c6c8d75a44e10b3b17912caf845276e541d365ae6204fbe907902ab4",
+    "serving_input_example.json": "b6d52eb14518c9e7ea04a6e204d362ec6d2f8346e30f09f2f30a6a4189e3ae4e"
+  }
+}

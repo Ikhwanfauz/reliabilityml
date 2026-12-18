@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "assessment": "previously examined/descriptive",
+  "dataset_partition": "official_test",
+  "engine_count": 100,
+  "sample_count": 100,
+  "metrics": {
+    "count": 100,
+    "mae": 20.581004155788474,
+    "rmse": 28.95797029459798,
+    "mean_signed_error": 11.078248738947694,
+    "by_actual_rul": {
+      "0-30": {
+        "count": 25,
+        "mae": 8.570897758373816,
+        "rmse": 14.487846717804095,
+        "mean_signed_error": 6.5826376539100435
+      },
+      "31-100": {
+        "count": 42,
+        "mae": 20.459562307941262,
+        "rmse": 30.03890565028409,
+        "mean_signed_error": 12.493199782449144
+      },
+      ">100": {
+        "count": 33,
+        "mae": 29.834131960180873,
+        "rmse": 35.123529186640134,
+        "mean_signed_error": 12.683167929822867
+      }
+    }
+  },
+  "historical_comparison": {
+    "mae": 20.58,
+    "rmse": 28.96,
+    "mae_delta": 0.0010041557884754582,
+    "rmse_delta": -0.0020297054020197436,
+    "matches_historical_to_2dp": true
+  },
+  "engine_1_cycle_31_predicted_rul": 180.89,
+  "development_assessment": {
+    "status": "unavailable",
+    "engine_count": 20,
+    "reason": "Champion trained on all 100 training engines; no eligible held-out model supplied"
+  },
+  "model": {
+    "model_name": "ReliabilityML-FD001-RUL",
+    "model_version": "2",
+    "model_id": "m-a1b25acf5e3b414c87b28db2e7d068d7",
+    "run_id": "76f8cec63df847fd9dd0889f2253f5c2",
+    "files": {
+      "conda.yaml": "540afaff6434a31d161bd9b30d46c13bcc4a23ee8cdddc62568a04a9187f268c",
+      "input_example.json": "3a4333ba0746742ba48bd66ec282868a2fc266c54a734038338df96a2bc7e839",
+      "MLmodel": "97f5326250da503eef7adf19523907cb475c874921ae7a5f87fcbf60d2fb572b",
+      "model.skops": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661",
+      "python_env.yaml": "24657463996f3e304e5f274975f4e9a1e0ada55013230535e35379e14e6c646f",
+      "registered_model_meta": "3bc08b665a775f1ace7a0d37671456026e8b3cbfc0e0953bf5498ad36869f3bf",
+      "requirements.txt": "b1836c87c6c8d75a44e10b3b17912caf845276e541d365ae6204fbe907902ab4",
+      "serving_input_example.json": "b6d52eb14518c9e7ea04a6e204d362ec6d2f8346e30f09f2f30a6a4189e3ae4e"
+    }
+  },
+  "trust_manifest_sha256": "12b32a892dafa9b07a49e345a879a33057e1be34227972431c150007a345597c",
+  "protocol": {
+    "schema_versions": {
+      "dataset": 1,
+      "splits": 1,
+      "endpoints": 1
+    },
+    "manifest_text_sha256": {
+      "dataset.json": "0a95dd534017cdb6603831c25b1329a557840e14d578ba28a871399c46a0853f",
+      "splits.json": "b40d04b4f0daa4ede00d4e6a7fa6aa09f2b7c399bdcffe78a57ab7651b3c24ee",
+      "endpoints.json": "b613f8ab3963257e85bc9c175b2465c28f72e6aebf2df2251942cd85e70273ce",
+      "checksums.json": "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb"
+    },
+    "raw_file_sha256": {
+      "train_FD001.txt": "963b5e22825b34d8b21c69e1aeb4af3e647050eb672ee8834ba4b5d91d2de0f8",
+      "test_FD001.txt": "3cda7109ce17bafb5443f2ac926cfcf88154b941b8c4cf95eb55d1ddd6f52851",
+      "RUL_FD001.txt": "a19c8ec94931949d0485bdc35118206e9c81c4547b422efb9cf86f4ceddbceca"
+    },
+    "runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    }
+  },
+  "endpoint_keys_sha256": "8da64e929d454753f38327f01205e5f7fdc9e725a2f97b9c8f241e51f79d0e87",
+  "feature_names": [
+    "cycle",
+    "setting_1",
+    "setting_2",
+    "sensor_2",
+    "sensor_3",
+    "sensor_4",
+    "sensor_6",
+    "sensor_7",
+    "sensor_8",
+    "sensor_9",
+    "sensor_11",
+    "sensor_12",
+    "sensor_13",
+    "sensor_14",
+    "sensor_15",
+    "sensor_17",
+    "sensor_20",
+    "sensor_21",
+    "sensor_2_mean_5",
+    "sensor_3_mean_5",
+    "sensor_4_mean_5",
+    "sensor_6_mean_5",
+    "sensor_7_mean_5",
+    "sensor_8_mean_5",
+    "sensor_9_mean_5",
+    "sensor_11_mean_5",
+    "sensor_12_mean_5",
+    "sensor_13_mean_5",
+    "sensor_14_mean_5",
+    "sensor_15_mean_5",
+    "sensor_17_mean_5",
+    "sensor_20_mean_5",
+    "sensor_21_mean_5",
+    "sensor_2_std_5",
+    "sensor_3_std_5",
+    "sensor_4_std_5",
+    "sensor_6_std_5",
+    "sensor_7_std_5",
+    "sensor_8_std_5",
+    "sensor_9_std_5",
+    "sensor_11_std_5",
+    "sensor_12_std_5",
+    "sensor_13_std_5",
+    "sensor_14_std_5",
+    "sensor_15_std_5",
+    "sensor_17_std_5",
+    "sensor_20_std_5",
+    "sensor_21_std_5"
+  ],
+  "prediction_postprocessing": "maximum(prediction, 0), identical to V1 evaluation scripts",
+  "threadpools": [
+    {
+      "internal_api": "mkl",
+      "prefix": "mkl_rt",
+      "num_threads": 4
+    },
+    {
+      "internal_api": "openmp",
+      "prefix": "vcomp",
+      "num_threads": 4
+    },
+    {
+      "internal_api": "openmp",
+      "prefix": "libiomp",
+      "num_threads": 4
+    }
+  ],
+  "worker_wall_seconds": 11.969000000040978,
+  "runtime": {
+    "python": "3.11.17",
+    "numpy": "2.4.6",
+    "pandas": "3.0.6",
+    "scikit-learn": "1.9.1",
+    "skops": "0.16.0",
+    "threadpoolctl": "3.5.0",
+    "PyYAML": "6.0.3"
+  },
+  "operating_system": {
+    "system": "Windows",
+    "release": "10",
+    "version": "10.0.26300"
+  },
+  "limitations": [
+    "Official test previously examined; descriptive reproduction, not independent validation",
+    "No development/OOF scoring with an all-100-engine-trained model",
+    "Memory monitored as peak committed job bytes; no memory cap enforced",
+    "Resource/process containment is not a sandbox for untrusted code",
+    "No new generalization, statistical significance or production claims",
+    "Parallel forest reduction order can cause floating-point roundoff; historical comparison uses two decimal places"
+  ],
+  "resources": {
+    "timed_out": false,
+    "exit_code": 0,
+    "wall_seconds": 12.905999999959022,
+    "timeout_seconds": 600,
+    "cpu_thread_limit": 4,
+    "affinity_mask": 15,
+    "allowed_logical_cpus": 4,
+    "peak_job_commit_bytes": 242122752,
+    "memory_enforcement": "monitoring-only",
+    "total_job_processes": 3,
+    "active_processes_after_cleanup": 0,
+    "job_cpu_seconds": 10.53125,
+    "isolation": "Windows Job Object; suspended assignment; kill-on-close; no breakaway"
+  },
+  "runner_source_sha256": {
+    "scripts/evaluate_frozen_fd001.py": "f6c7316660f9a51d0c1a574244199baa7a138b1747b85b202c51b46130282997",
+    "src/reliabilityml/evaluation_runner.py": "87ea492685c48a5192b4e51a2db4cc011de2df0fe45f58b36a5953e78cc3b48f",
+    "src/reliabilityml/evaluation_worker.py": "397327922b5e5cbf0ac5871664bcec70b1e9a1ae7bff9bcb8f5080073fcaea2f",
+    "src/reliabilityml/evaluation_supervisor.py": "5405eed98dfaf946ab60479f0e15acf2b22603bbbcdff6033c1e34b427741185"
+  },
+  "runner_baseline": "9bc51996268a95e0813316b28ccb4ef984148a32"
+}

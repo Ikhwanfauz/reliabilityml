@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "baseline": "9bc51996268a95e0813316b28ccb4ef984148a32",
+  "tests": {
+    "passed": 171,
+    "existing": 135,
+    "new": 36,
+    "suite_seconds": 57.01,
+    "selection": "complete tests suite; pytest -q -p no:cacheprovider",
+    "test_locations": "disposable cwd/cache/temp within evidence/m02-a-batch2; removed"
+  },
+  "test_source_sha256": {
+    "tests/test_evaluation_runner.py": "48f7b80b6279e0264b3dd92faa27b26ade8483e8108933ddf1512dc08e65bd88",
+    "tests/test_evaluation_supervisor.py": "1d0b697ca4a756d5c3c0f369e2d9ef46050c3561007497a0109532d898b5ac29"
+  },
+  "synthetic_checks": {
+    "bounded_timeout": "PASS",
+    "descendant_cleanup_on_timeout": "PASS",
+    "descendant_cleanup_on_normal_parent_exit": "PASS",
+    "assignment_failure_before_execution": "PASS",
+    "four_cpu_affinity_and_native_thread_environment": "PASS",
+    "peak_memory_counter_16MiB_allocation": "PASS",
+    "model_schema_protocol_tampering_and_leakage": "PASS"
+  },
+  "evaluation_text_sha256": "f4d49758402cd792b7b96cff8c1056a76e453727401d9fd5e628be52e9a3c9cb",
+  "protected_integrity": {
+    "before": {
+      "v1": {
+        "files": 125,
+        "sha256": "54444bbbebab127c8df3b7becfe4a3666e9f954fd6ffaf529a85649bc64ef0b3"
+      },
+      "backups": {
+        "files": 702,
+        "sha256": "fc7cc8baa768a76ae0ec3e40b8a2782a0ec90d6f2f981e4ca7cd6b2abb77a7bc"
+      }
+    },
+    "after": {
+      "v1": {
+        "files": 125,
+        "sha256": "54444bbbebab127c8df3b7becfe4a3666e9f954fd6ffaf529a85649bc64ef0b3"
+      },
+      "backups": {
+        "files": 702,
+        "sha256": "fc7cc8baa768a76ae0ec3e40b8a2782a0ec90d6f2f981e4ca7cd6b2abb77a7bc"
+      }
+    },
+    "equal": true,
+    "scope": "all V1 file bytes and file sets except live shared Git metadata; all backup files including backup Git metadata; includes original databases, registries and model artifacts"
+  },
+  "git": {
+    "branch": "upgrade/v2",
+    "head": "9bc51996268a95e0813316b28ccb4ef984148a32",
+    "main": "3f333d351e4ef201846b589eb54107d86f762cf6",
+    "existing_tracked_files_changed": false
+  },
+  "limitations": [
+    "Windows-only verified process/resource containment; not an untrusted-code sandbox",
+    "Peak job committed memory is monitoring-only; no enforced memory cap",
+    "Previously examined descriptive official test; development assessment unavailable without an eligible held-out model"
+  ]
+}
