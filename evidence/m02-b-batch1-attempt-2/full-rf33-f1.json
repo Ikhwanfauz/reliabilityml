@@ -1,0 +1,214 @@
+{
+  "status": "PASS",
+  "phase": "full",
+  "case": "rf33",
+  "fold": 1,
+  "training_keys_sha256": "b68e6615cd943e0e2d0db78e437fcd3108a6f89c5e8ea953ab1055e3b7fd8128",
+  "endpoint_keys_sha256": "f853800c61edbad07e88bfebea513bfc4d0e8950faf957c28e650c7c43370556",
+  "fit_rows": 11143,
+  "sample_count": 27,
+  "check_engine_ids": [
+    2,
+    6,
+    8,
+    10,
+    14,
+    16,
+    18,
+    23,
+    27,
+    29,
+    31,
+    33,
+    39,
+    44,
+    47,
+    55,
+    58,
+    59,
+    63,
+    64,
+    68,
+    69,
+    71,
+    81,
+    84,
+    85,
+    94
+  ],
+  "feature_names": [
+    "cycle",
+    "setting_1",
+    "setting_2",
+    "sensor_2",
+    "sensor_3",
+    "sensor_4",
+    "sensor_6",
+    "sensor_7",
+    "sensor_8",
+    "sensor_9",
+    "sensor_11",
+    "sensor_12",
+    "sensor_13",
+    "sensor_14",
+    "sensor_15",
+    "sensor_17",
+    "sensor_20",
+    "sensor_21",
+    "sensor_2_mean_5",
+    "sensor_3_mean_5",
+    "sensor_4_mean_5",
+    "sensor_6_mean_5",
+    "sensor_7_mean_5",
+    "sensor_8_mean_5",
+    "sensor_9_mean_5",
+    "sensor_11_mean_5",
+    "sensor_12_mean_5",
+    "sensor_13_mean_5",
+    "sensor_14_mean_5",
+    "sensor_15_mean_5",
+    "sensor_17_mean_5",
+    "sensor_20_mean_5",
+    "sensor_21_mean_5"
+  ],
+  "feature_names_sha256": "9afbc909ecbca1a7783b9eef9b1baadc28a2475550b0674ca616512f394bd815",
+  "raw": {
+    "count": 27,
+    "mae": 23.402724998873957,
+    "rmse": 31.71282748904036,
+    "mean_signed_error": -1.0642823370037875,
+    "by_actual_rul": {
+      "0-30": {
+        "count": 5,
+        "mae": 5.841725660296797,
+        "rmse": 7.385333482366339,
+        "mean_signed_error": 1.3431745178000987
+      },
+      "31-100": {
+        "count": 13,
+        "mae": 19.17174154778901,
+        "rmse": 23.281686333328658,
+        "mean_signed_error": 10.443508331255616
+      },
+      ">100": {
+        "count": 9,
+        "mae": 39.27025628298396,
+        "rmse": 46.945354573643236,
+        "mean_signed_error": -19.024122666047315
+      }
+    }
+  },
+  "zero_clipped": {
+    "count": 27,
+    "mae": 23.402724998873957,
+    "rmse": 31.71282748904036,
+    "mean_signed_error": -1.0642823370037875,
+    "by_actual_rul": {
+      "0-30": {
+        "count": 5,
+        "mae": 5.841725660296797,
+        "rmse": 7.385333482366339,
+        "mean_signed_error": 1.3431745178000987
+      },
+      "31-100": {
+        "count": 13,
+        "mae": 19.17174154778901,
+        "rmse": 23.281686333328658,
+        "mean_signed_error": 10.443508331255616
+      },
+      ">100": {
+        "count": 9,
+        "mae": 39.27025628298396,
+        "rmse": 46.945354573643236,
+        "mean_signed_error": -19.024122666047315
+      }
+    }
+  },
+  "clipping": {
+    "changed_count": 0,
+    "raw_minimum": 11.034268398909425,
+    "maximum_adjustment": 0.0
+  },
+  "fit_seconds": 16.25,
+  "worker_wall_seconds": 25.93800000002375,
+  "threadpools": [
+    {
+      "internal_api": "mkl",
+      "num_threads": 4
+    },
+    {
+      "internal_api": "openmp",
+      "num_threads": 4
+    },
+    {
+      "internal_api": "openmp",
+      "num_threads": 4
+    }
+  ],
+  "device": "cpu",
+  "gpu_used": false,
+  "assessment": "reused_previously_examined_development_CV_not_independent_validation",
+  "training_data_sha256": "963b5e22825b34d8b21c69e1aeb4af3e647050eb672ee8834ba4b5d91d2de0f8",
+  "resources": {
+    "timed_out": false,
+    "exit_code": 0,
+    "wall_seconds": 26.875,
+    "timeout_seconds": 240,
+    "cpu_thread_limit": 4,
+    "affinity_mask": 15,
+    "allowed_logical_cpus": 4,
+    "peak_job_commit_bytes": 173936640,
+    "memory_enforcement": "monitoring-only",
+    "total_job_processes": 3,
+    "active_processes_after_cleanup": 0,
+    "job_cpu_seconds": 46.890625,
+    "isolation": "Windows Job Object; suspended assignment; kill-on-close; no breakaway"
+  },
+  "preflight": {
+    "os": "Windows",
+    "logical_cpus": 16,
+    "available_logical_cpus": 16,
+    "total_ram_bytes": 16873545728,
+    "available_ram_bytes": 5760913408,
+    "memory_load_percent": 65,
+    "cpu_busy_percent": 8.139534883720934,
+    "gpu_visibility": "registry_visible",
+    "gpu_adapters": [
+      "Intel(R) UHD Graphics",
+      "NVIDIA GeForce RTX 5050 Laptop GPU"
+    ],
+    "gpu_used": false,
+    "execution_ready": true,
+    "stop_reasons": [],
+    "ram_enforcement": "monitoring-only"
+  },
+  "reproducibility": {
+    "config_sha256": "744cb28d516878a3e3c83b47df1eb5436c2ffe6f488ea50619354e35139573c8",
+    "frozen_checksums_sha256": "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb",
+    "source_sha256": {
+      "src/reliabilityml/ablation_runner.py": "05f1e1a327778d0039a489612d3ef117db2029872be60ae3f0f75081fb68843c",
+      "scripts/run_fd001_ablation.py": "3f332838c7e69a4622dd2a531151b790f6543dfbe7f36807a63353a1e9ed7510",
+      "src/reliabilityml/evaluation_supervisor.py": "5405eed98dfaf946ab60479f0e15acf2b22603bbbcdff6033c1e34b427741185"
+    },
+    "runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    },
+    "attempt_id": "attempt-2",
+    "pilot_reference": {
+      "directory": "evidence/m02-b-batch1",
+      "approved_commit": "1b6a38350719c678906d3e7d7ea96aca179ea54a",
+      "file_sha256": {
+        "budget.json": "6f9e845400504e8823f16d05e556fafe669db7bf87dcb0a2c6dd983b0933dd4a",
+        "pilot-rf33-f1.json": "23c97f9c8d57e688ac3c026e8db5d7e0362742b1c914d36e022dc6d2cf58c255",
+        "pilot-rf48-f1.json": "e37a4e7426d2e8512e295c573d6f89c152e8927197a60f53246b6327b5611ef1",
+        "pilot-rf93-f1.json": "8e713fee6039983622383a52413a4f7f9cba02a9aa85738485c38768468cc423",
+        "pilot-ridge33-f1.json": "5dbfac111ea0c59efeb3a115b0353064063da753260f8c4f0a2977e2f57508ec",
+        "pilot-summary.json": "2defbdaedcd5a819f85664363a92f9cadd5bb35da1c0661022a1010cc7db3738"
+      }
+    },
+    "claim_sha256": "87cc49603a08ca254356817b5136dfa07c1e09f42528a09a56758b5a59de5d5f"
+  }
+}

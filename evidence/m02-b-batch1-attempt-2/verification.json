@@ -1,0 +1,203 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "attempt_id": "attempt-2",
+  "checkpoint": "5ef47770d5f3ee0d652902739585962dcf829a1b",
+  "assessment": "previously examined development CV; descriptive, not independent generalization",
+  "preflight": {
+    "clean_source_worktree": true,
+    "available_ram_bytes": 6764216320,
+    "memory_load_percent": 59,
+    "cpu_busy_percent": 1.4285714285714235,
+    "disk_free_GiB": 45.80271530151367,
+    "shared_lock_rejection_verified": true,
+    "recorded_synthetic_test_baseline": 256,
+    "new_allocation_seconds": 3600,
+    "required_fit_and_cleanup_reservation_seconds": 2940
+  },
+  "results": {
+    "status": "PASS",
+    "model_comparison": [
+      {
+        "model": "rf33",
+        "clipped_mae": 25.018846546155196,
+        "clipped_rmse": 35.38025809652118,
+        "clipped_signed_error": 8.442370862386255,
+        "fold_clipped_mae": [
+          23.402724998873957,
+          32.17459844799567,
+          19.74424403981228
+        ],
+        "fold_mae_mean": 25.107189162227304,
+        "fold_mae_sample_sd": 6.388061227115621,
+        "raw_mae": 25.018846546155196,
+        "raw_rmse": 35.38025809652118,
+        "clipped_predictions": 0,
+        "fit_seconds": 48.17200000002049,
+        "wall_seconds": 76.34399999992456,
+        "peak_MiB": 167.78125,
+        "band_mae": {
+          "0-30": 6.243474831725318,
+          "31-100": 22.522947372786174,
+          ">100": 39.594640526072126
+        }
+      },
+      {
+        "model": "rf48",
+        "clipped_mae": 24.043822720202854,
+        "clipped_rmse": 33.69290936747111,
+        "clipped_signed_error": 7.48456863261457,
+        "fold_clipped_mae": [
+          23.172387487665212,
+          30.656165901047412,
+          18.54781637118649
+        ],
+        "fold_mae_mean": 24.125456586633035,
+        "fold_mae_sample_sd": 6.110179016598148,
+        "raw_mae": 24.043822720202854,
+        "raw_rmse": 33.69290936747111,
+        "clipped_predictions": 0,
+        "fit_seconds": 68.0010000000475,
+        "wall_seconds": 97.5,
+        "peak_MiB": 169.87109375,
+        "band_mae": {
+          "0-30": 6.1290942341347066,
+          "31-100": 21.80048783925141,
+          ">100": 37.74424532205397
+        }
+      },
+      {
+        "model": "rf93",
+        "clipped_mae": 24.30415182184173,
+        "clipped_rmse": 33.934768455113044,
+        "clipped_signed_error": 7.5787004324827025,
+        "fold_clipped_mae": [
+          24.06023072701638,
+          30.47633201118657,
+          18.604491993594273
+        ],
+        "fold_mae_mean": 24.380351577265742,
+        "fold_mae_sample_sd": 5.9423904592259635,
+        "raw_mae": 24.30415182184173,
+        "raw_rmse": 33.934768455113044,
+        "clipped_predictions": 0,
+        "fit_seconds": 156.8760000000475,
+        "wall_seconds": 186.576999999932,
+        "peak_MiB": 173.6484375,
+        "band_mae": {
+          "0-30": 6.2124973151187985,
+          "31-100": 22.211728631484007,
+          ">100": 37.880279592026156
+        }
+      },
+      {
+        "model": "ridge33",
+        "clipped_mae": 29.72230956046327,
+        "clipped_rmse": 35.79644683009152,
+        "clipped_signed_error": 15.494716546990551,
+        "fold_clipped_mae": [
+          31.190091698732488,
+          31.949786085708883,
+          26.109550027513084
+        ],
+        "fold_mae_mean": 29.749809270651483,
+        "fold_mae_sample_sd": 3.1753581543412994,
+        "raw_mae": 30.77154565940963,
+        "raw_rmse": 36.59998245701963,
+        "clipped_predictions": 3,
+        "fit_seconds": 0.12500000005820766,
+        "wall_seconds": 25.04699999996228,
+        "peak_MiB": 163.4609375,
+        "band_mae": {
+          "0-30": 21.205179287072944,
+          "31-100": 30.37040607414717,
+          ">100": 33.663893793816435
+        }
+      }
+    ],
+    "budget": {
+      "elapsed_seconds": 388.53684973716736,
+      "clock_remaining_at_completion_seconds": 3211.4631502628326,
+      "reserved_seconds": 2940,
+      "unreserved_seconds": 660
+    },
+    "resources": {
+      "completed_fits": 12,
+      "failed_fits": 0,
+      "maximum_case_seconds": 78.5,
+      "peak_committed_MiB": 173.6484375,
+      "child_cpu_seconds": 694.96875,
+      "minimum_pre_case_available_RAM_GiB": 4.172611236572266,
+      "maximum_pre_case_cpu_percent": 29.629629629629626,
+      "all_cleanup_verified": true
+    },
+    "protected": {
+      "v1": {
+        "files": 125,
+        "sha256": "54444bbbebab127c8df3b7becfe4a3666e9f954fd6ffaf529a85649bc64ef0b3"
+      },
+      "backups": {
+        "files": 702,
+        "sha256": "fc7cc8baa768a76ae0ec3e40b8a2782a0ec90d6f2f981e4ca7cd6b2abb77a7bc"
+      }
+    }
+  },
+  "protected_integrity": {
+    "before": {
+      "v1": {
+        "files": 125,
+        "sha256": "54444bbbebab127c8df3b7becfe4a3666e9f954fd6ffaf529a85649bc64ef0b3"
+      },
+      "backups": {
+        "files": 702,
+        "sha256": "fc7cc8baa768a76ae0ec3e40b8a2782a0ec90d6f2f981e4ca7cd6b2abb77a7bc"
+      }
+    },
+    "after": {
+      "v1": {
+        "files": 125,
+        "sha256": "54444bbbebab127c8df3b7becfe4a3666e9f954fd6ffaf529a85649bc64ef0b3"
+      },
+      "backups": {
+        "files": 702,
+        "sha256": "fc7cc8baa768a76ae0ec3e40b8a2782a0ec90d6f2f981e4ca7cd6b2abb77a7bc"
+      }
+    },
+    "equal": true,
+    "scope": "Original V1 file bytes and file set except live shared Git metadata; complete preservation backups including backup Git metadata; original databases, champion artifacts and registry included",
+    "original_evidence_file_sha256": {
+      "evidence/m02-a-batch2/evaluation.json": "0e7ab7252fa552809e29d95f3d89a8dd441df1ba36839b936f4085b6545f8697",
+      "evidence/m02-a-batch2/verification.json": "f25881a91d0368ef0d5184f54bd6030ba87503e6812e5d9b01c3acb16502c887",
+      "evidence/m02-b-batch1/budget.json": "6f9e845400504e8823f16d05e556fafe669db7bf87dcb0a2c6dd983b0933dd4a",
+      "evidence/m02-b-batch1/pilot-rf33-f1.json": "23c97f9c8d57e688ac3c026e8db5d7e0362742b1c914d36e022dc6d2cf58c255",
+      "evidence/m02-b-batch1/pilot-rf48-f1.json": "e37a4e7426d2e8512e295c573d6f89c152e8927197a60f53246b6327b5611ef1",
+      "evidence/m02-b-batch1/pilot-rf93-f1.json": "8e713fee6039983622383a52413a4f7f9cba02a9aa85738485c38768468cc423",
+      "evidence/m02-b-batch1/pilot-ridge33-f1.json": "5dbfac111ea0c59efeb3a115b0353064063da753260f8c4f0a2977e2f57508ec",
+      "evidence/m02-b-batch1/pilot-summary.json": "2defbdaedcd5a819f85664363a92f9cadd5bb35da1c0661022a1010cc7db3738"
+    }
+  },
+  "limitations": [
+    "RAM is monitoring-only; no enforced memory cap",
+    "Reused development folds do not establish independent generalization or statistical significance",
+    "No official test or outer 20-engine assessment; pilot metrics excluded from full model comparison",
+    "CPU affinity and computational pools limited to four; OS helper threads can exceed four",
+    "Reservations are nonrefundable; remaining clock time is not permission for further experiments"
+  ],
+  "recommendation": "RF48 merits further investigation: lowest pooled MAE/RMSE, with fewer features and lower runtime than RF93. No promotion or additional experiments authorized.",
+  "claim_sha256": "87cc49603a08ca254356817b5136dfa07c1e09f42528a09a56758b5a59de5d5f",
+  "budget_sha256": "3054268d751bed41405f5db8d33181370276987abf012879582c694a01f4fa59",
+  "full_summary_sha256": "8a92dd758480b353804917b5ac1f5d8f07607a986ad1b84a071ac3014f52116e",
+  "pilot_reference": {
+    "directory": "evidence/m02-b-batch1",
+    "approved_commit": "1b6a38350719c678906d3e7d7ea96aca179ea54a",
+    "file_sha256": {
+      "budget.json": "6f9e845400504e8823f16d05e556fafe669db7bf87dcb0a2c6dd983b0933dd4a",
+      "pilot-rf33-f1.json": "23c97f9c8d57e688ac3c026e8db5d7e0362742b1c914d36e022dc6d2cf58c255",
+      "pilot-rf48-f1.json": "e37a4e7426d2e8512e295c573d6f89c152e8927197a60f53246b6327b5611ef1",
+      "pilot-rf93-f1.json": "8e713fee6039983622383a52413a4f7f9cba02a9aa85738485c38768468cc423",
+      "pilot-ridge33-f1.json": "5dbfac111ea0c59efeb3a115b0353064063da753260f8c4f0a2977e2f57508ec",
+      "pilot-summary.json": "2defbdaedcd5a819f85664363a92f9cadd5bb35da1c0661022a1010cc7db3738"
+    }
+  },
+  "shared_lock_released_after_execution": true
+}

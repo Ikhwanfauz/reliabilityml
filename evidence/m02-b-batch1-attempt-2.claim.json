@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "attempt_id": "attempt-2",
+  "purpose": "separately_authorized_full_execution",
+  "started": 1797618622.5002513,
+  "budget_seconds": 3600,
+  "binding": {
+    "config_sha256": "744cb28d516878a3e3c83b47df1eb5436c2ffe6f488ea50619354e35139573c8",
+    "frozen_checksums_sha256": "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb",
+    "source_sha256": {
+      "src/reliabilityml/ablation_runner.py": "05f1e1a327778d0039a489612d3ef117db2029872be60ae3f0f75081fb68843c",
+      "scripts/run_fd001_ablation.py": "3f332838c7e69a4622dd2a531151b790f6543dfbe7f36807a63353a1e9ed7510",
+      "src/reliabilityml/evaluation_supervisor.py": "5405eed98dfaf946ab60479f0e15acf2b22603bbbcdff6033c1e34b427741185"
+    },
+    "runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    },
+    "attempt_id": "attempt-2",
+    "pilot_reference": {
+      "directory": "evidence/m02-b-batch1",
+      "approved_commit": "1b6a38350719c678906d3e7d7ea96aca179ea54a",
+      "file_sha256": {
+        "budget.json": "6f9e845400504e8823f16d05e556fafe669db7bf87dcb0a2c6dd983b0933dd4a",
+        "pilot-rf33-f1.json": "23c97f9c8d57e688ac3c026e8db5d7e0362742b1c914d36e022dc6d2cf58c255",
+        "pilot-rf48-f1.json": "e37a4e7426d2e8512e295c573d6f89c152e8927197a60f53246b6327b5611ef1",
+        "pilot-rf93-f1.json": "8e713fee6039983622383a52413a4f7f9cba02a9aa85738485c38768468cc423",
+        "pilot-ridge33-f1.json": "5dbfac111ea0c59efeb3a115b0353064063da753260f8c4f0a2977e2f57508ec",
+        "pilot-summary.json": "2defbdaedcd5a819f85664363a92f9cadd5bb35da1c0661022a1010cc7db3738"
+      }
+    }
+  }
+}
