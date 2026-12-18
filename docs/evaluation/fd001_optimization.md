@@ -1,4 +1,4 @@
-# FD001 Batch 2 optimization (v1)
+# FD001 Batch 2 optimization (experiment v1, budgets v2)
 
 Implementation and synthetic verification do not authorize execution. No real
 Batch 2 claim or experiment is created by a default invocation:
@@ -10,7 +10,7 @@ python -B scripts/run_fd001_ablation.py --batch-id batch-2 --raw-dir <approved-F
 This is a read-only preflight: RAM >=2 GiB available, memory load <90%, CPU
 busy <95%, disk >=512 MiB free, original pilot and finalized Batch 1 hashes,
 frozen manifests/source/runtime, training-file hash, CPU-only XGBoost 3.2.0,
-and existing allocation integrity/capacity. Missing or unverifiable inputs block
+and phase allocation integrity/capacity. Missing or unverifiable inputs block
 execution. It neither creates budgets nor obtains an execution lock.
 
 ## Frozen matrix
@@ -33,42 +33,69 @@ squared-error criterion, min split 2, seed 42, n_jobs 4. Changes are separate:
 | RF48-MF07 | max_features=0.7 |
 | XGB48 | 200 trees, depth 3, learning_rate=.05, min_child_weight=5, subsample=.9, colsample_bytree=.9, reg_lambda=1, reg_alpha=0, gamma=0, max_bin=256, hist, cpu, seed 42, n_jobs 4, squared-error objective |
 
-Exact configuration and all 15 finalized Batch 1 reference hashes reside in
+The unchanged experiment configuration and all 15 finalized Batch 1 reference hashes reside in
 `configs/evaluation/fd001-optimization-v1.json`. Native import/build metadata
 checks compatibility without fitting; actual XGB fit capacity is unverified.
+Separate phase budgets are pinned in `configs/evaluation/fd001-optimization-budgets-v2.json`;
+the loader also verifies the original experiment configuration byte hash.
 
 ## Separate execution approval and pilot review
 
-Following separate CEO approval, the supported commands are:
+The CEO must separately approve pilot execution, then review its finalized
+resource evidence and separately approve full execution. Supported commands
+after the corresponding approval are:
 
 ```powershell
 python -B scripts/run_fd001_ablation.py --batch-id batch-2 --phase pilot --raw-dir <approved-directory> --execute-authorized --create-attempt
 # STOP: operator inspects pilot-summary.json and pilot-xgb48-f1.json resource evidence.
-python -B scripts/run_fd001_ablation.py --batch-id batch-2 --phase full --raw-dir <approved-directory> --execute-authorized --resume-attempt --pilot-resource-review <exact-pilot-result-sha256>
+python -B scripts/run_fd001_ablation.py --batch-id batch-2 --phase full --raw-dir <approved-directory> --execute-authorized --create-attempt --pilot-resource-review <exact-pilot-result-sha256>
 ```
 
-The first command exclusively claims `evidence/m02-b-batch2.claim.json` and
-creates `evidence/m02-b-batch2/`. Partial creation consumes the namespace and
-fails closed. Existing, corrupted, expired or failed/interrupted state cannot
-be recreated or repaired automatically. Batch 1 evidence and mutable ledgers
-are never copied, overwritten or reset. The shared `m02-b-execution.lock`
-excludes all Batch 1/Attempt 2/Batch 2 execution concurrently.
+Each phase exclusively creates its own claim and evidence directory:
 
-The engineering pilot runs only XGB48 fold 1. Its exact result hash must be
-explicitly supplied after human resource review. This records a durable review
-receipt; successful pilot execution alone cannot start the full matrix. Full
-execution independently runs all 12 fits; pilot scores are excluded from model
-comparison. Restart skips intact completed cases, never retries failed fits.
+| Phase | Directory under evidence/ | Persistent budget | Worker reservations |
+| --- | --- | --- | --- |
+| Pilot | m02-b-batch2-v2-pilot | 180s | 1 × (120s worker + 5s cleanup) = 125s |
+| Full | m02-b-batch2-v2-full | 1,620s | 12 × (120s worker + 5s cleanup) = 1,500s |
 
-One persistent 1,800-second deadline covers pilot, review idle time and full
-execution. Each sequential worker has <=120 seconds plus <=5 seconds cleanup,
-four-CPU affinity and thread-pool limits, GPU visibility disabled, Windows Job
-containment and descendant cleanup. Nonrefundable reservations are 125 seconds
-per case: pilot 125 + full 1,500 = 1,625 seconds. At most 175 seconds remain
-unreserved; review time can exhaust the allowance. Capacity is checked before
-creation, before full execution and before each worker. No reset or extension
-is available. A separate new authorization/design is needed if review takes
-too long. RAM is monitored, not OS-capped; peak Job commit bytes include the
+Claims use the same phase name with `.claim.json` appended. Creation uses
+exclusive filesystem operations under the shared global execution lock.
+Partial creation consumes that phase namespace and fails closed. Existing,
+corrupted, expired, failed or interrupted state cannot be recreated, reset or
+repaired automatically. Completed phases cannot be activated again. An intact
+unfinished phase can explicitly resume with `--resume-attempt`; completed case
+reservations are not refunded, completed fits are skipped, interrupted/failed
+fits are never retried. Clock rollback or source/config changes block continuation.
+
+Any old `m02-b-batch2/` or `m02-b-batch2.claim.json` state blocks the new workflow;
+no migration or new allowance is silently substituted for consumed legacy state.
+Existing Batch 1 configurations, ledgers, pilot/Attempt 2 evidence and the original
+Batch 2 configuration remain unchanged. The shared `m02-b-execution.lock` excludes
+all attempts concurrently; its existing bytes and untracked status are retained.
+
+The engineering pilot runs only XGB48 fold 1. Before its 180s deadline, it writes
+`finalized.json`, binding its claim, final budget ledger, summary and result hashes.
+These completed files become read-only references. Missing or inconsistent
+finalization blocks full creation. Finalized pilot evidence remains reviewable
+after its execution deadline; this permits reading, never resuming the pilot.
+The exact pilot result hash must be explicitly supplied after human resource
+review. The separate full claim permanently binds all finalized pilot hashes and
+the operator's review assertion. Successful pilot execution never starts or
+allocates the full phase automatically. Full execution independently runs all
+12 fits; pilot scores are excluded from model comparison.
+
+The phase deadlines total the original 1,800s allowance: 180 + 1,620. Human review
+occurs between allocations and consumes no full budget because the full deadline
+begins only at its exclusive claim, after authorization and fresh read-only
+preflight. Idle time within an allocated phase still counts. Pilot and full have
+55s and 120s respectively beyond worker/cleanup reservations for orchestration.
+These are wall-clock allowances, not CPU-core-seconds; no unused pilot time is
+transferred or added to the full allowance. Each sequential worker retains
+<=120s plus <=5s cleanup, four-CPU affinity/thread-pool limits, GPU visibility
+disabled, Windows Job containment and descendant cleanup. Capacity is checked
+before phase execution and each worker; insufficient time stops execution.
+No resets, extensions, replacement attempts or automatic retries are available.
+RAM is monitored, not OS-capped; peak Job commit bytes include the
 process tree and are not equivalent to peak resident RAM. Unexpected OS cleanup
 failure stops execution rather than promising an absolute cleanup guarantee.
 
@@ -77,7 +104,9 @@ clipping counts, fit/worker runtime, memory, thread pools and process cleanup.
 Full summaries pool 80 endpoints, record fold mean/sample SD and compare with
 stored RF48 results. No histories, predictions per engine or model binaries
 are saved. Configuration, code/runtime, data, manifest, reference and claim
-hashes bind evidence. Mutable budget/lock state must not be committed.
+hashes bind evidence. Pilot/full budgets remain separate and auditable; finalized
+budget hashes are captured without copying historical ledgers. Mutable budget/lock
+state must not be committed.
 
 These reused development folds were previously examined; results are descriptive,
 not independent generalization estimates. No automatic ranking or model promotion

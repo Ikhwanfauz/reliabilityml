@@ -58,6 +58,25 @@ def test_real_finalized_references_are_verified_read_only():
     assert len(runner.verify_batch1_reference()["file_sha256"]) == 15
 
 
+def test_separate_budget_config_preserves_original_matrix():
+    budgets = runner.load_batch2_budget_config()
+    config = runner.load_batch2_config()
+    assert budgets["pilot_budget_seconds"] + budgets["full_budget_seconds"] == budgets["combined_budget_seconds"] == 1800
+    assert config["cases"] == list(runner.B2_CASES) and config["features"] == 48
+    assert config["full_folds"] == [1, 2, 3] and config["pilot_folds"] == [1]
+    assert runner.byte_hash(runner.B2_CONFIG) == "30b1b8eaf08bc30fa187b8fa898cb138aab3dd6bdc9f124ff4360674d92709ca"
+
+
+@pytest.mark.parametrize("field,value", [("pilot_budget_seconds", 181), ("full_budget_seconds", 1800), ("combined_budget_seconds", 2000), ("threads", 8), ("legacy_state_policy", "migrate")])
+def test_budget_configuration_tampering_rejected(tmp_path, monkeypatch, field, value):
+    config = runner.load_batch2_budget_config()
+    config[field] = value
+    path = tmp_path / "budgets.json"
+    path.write_text(json.dumps(config))
+    monkeypatch.setattr(runner, "B2_BUDGET_CONFIG", path)
+    with pytest.raises(ValueError): runner.load_batch2_budget_config()
+
+
 def test_reference_manifest_tampering_is_anchored(tmp_path, monkeypatch):
     config = runner.load_batch2_config()
     config["reference_sha256"]["evidence/m02-b-batch1-attempt-2/full-rf48-f1.json"] = "a"*64
@@ -76,7 +95,7 @@ def batch(tmp_path, monkeypatch):
     base = {"batch_id": "batch-2", "batch1_reference": reference, "source": "synthetic"}
     monkeypatch.setattr(runner, "batch2_bindings", lambda: copy.deepcopy(base))
     monkeypatch.setattr(runner, "verify_batch1_reference", lambda: copy.deepcopy(reference))
-    monkeypatch.setattr(runner, "batch2_preflight", lambda raw=None: {"execution_ready": True})
+    monkeypatch.setattr(runner, "batch2_preflight", lambda *args: {"execution_ready": True})
     monkeypatch.setattr(runner, "preflight", lambda config: {"execution_ready": True, "gpu_used": False})
     monkeypatch.setattr(runner.shutil, "disk_usage", lambda _: SimpleNamespace(free=10**10))
     raw = tmp_path / "raw"
@@ -101,7 +120,7 @@ def pilot(batch):
 
 
 def full(batch, digest):
-    return runner.run_batch(batch.raw, "full", batch_id="batch-2", execute_authorized=True, resume_attempt=True, pilot_resource_review=digest)
+    return runner.run_batch(batch.raw, "full", batch_id="batch-2", execute_authorized=True, create_attempt=True, pilot_resource_review=digest)
 
 
 def test_mocked_pilot_review_full_and_no_pilot_in_selection(batch):
@@ -114,12 +133,12 @@ def test_mocked_pilot_review_full_and_no_pilot_in_selection(batch):
     digest = summary["pilot_result_sha256"]
     with pytest.raises(PermissionError):
         full(batch, None)
-    with pytest.raises(ValueError, match="exact pilot"):
+    with pytest.raises(PermissionError, match="exact finalized pilot"):
         full(batch, "wrong")
     assert batch.worker.call_count == 1
     result = full(batch, digest)
     assert batch.worker.call_count == 13
-    assert result["reserved_seconds"] == 1625
+    assert result["reserved_seconds"] == 1500
     assert set(result["models"]) == set(runner.B2_CASES)
     assert len(result["comparison_deltas"]) == 4
     for model in result["models"].values():
@@ -127,55 +146,42 @@ def test_mocked_pilot_review_full_and_no_pilot_in_selection(batch):
         assert model["raw"]["fold_variation"]["mae"]["sample_sd"] == 1
     assert all(call.args[-2] <= 120 for call in batch.worker.call_args_list)
     assert batch.old.read_bytes() == before
-    with pytest.raises(RuntimeError, match="complete"):
+    with pytest.raises(FileExistsError):
         full(batch, digest)
     assert batch.worker.call_count == 13
 
 
-def test_pilot_restart_skips_completed_and_duplicate_creation_rejected(batch):
+def test_completed_pilot_cannot_restart_or_recreate(batch):
     result = pilot(batch)
     claim = runner.batch2_paths()[1].read_bytes()
-    with pytest.raises(FileExistsError):
-        pilot(batch)
-    again = runner.run_batch(batch.raw, batch_id="batch-2", execute_authorized=True, resume_attempt=True)
-    assert again["pilot_result_sha256"] == result["pilot_result_sha256"]
+    with pytest.raises(FileExistsError): pilot(batch)
+    with pytest.raises(RuntimeError, match="complete"):
+        runner.run_batch(batch.raw, batch_id="batch-2", execute_authorized=True, resume_attempt=True)
+    assert runner.finalized_batch2_pilot()["result_sha256"] == result["pilot_result_sha256"]
     assert batch.worker.call_count == 1
     assert runner.batch2_paths()[1].read_bytes() == claim
 
 
-@pytest.mark.parametrize("kind", ["receipt_tamper", "receipt_missing", "receipt_without_checkpoint"])
-def test_review_receipt_failures_block_restart(batch, kind):
+@pytest.mark.parametrize("kind", ["receipt_tamper", "receipt_missing", "budget_changed", "summary_changed"])
+def test_finalization_failures_block_full_creation(batch, kind):
     digest = pilot(batch)["pilot_result_sha256"]
-    with runner.ExecutionLock(runner.batch2_paths()[2]) as shared:
-        _, binding = runner.read_batch2(batch.base)
-        with runner.BatchBudget(batch.output, binding, execution_lock=shared, require_existing=True) as budget:
-            runner.approve_pilot_resources(batch.output, budget, digest)
-    receipt = batch.output / "pilot-resource-review.json"
+    receipt = batch.output / "finalized.json"
     if kind == "receipt_tamper": receipt.write_text("{}")
     elif kind == "receipt_missing": receipt.unlink()
+    elif kind == "summary_changed": (batch.output / "pilot-summary.json").write_text("{}")
     else:
         path = batch.output / "budget.json"
         ledger = json.loads(path.read_text())
-        del ledger["pilot_resource_review_sha256"]
+        ledger["last_seen"] += 0.001
         path.write_text(json.dumps(ledger))
-    with pytest.raises(RuntimeError, match="review"):
-        runner.read_batch2(batch.base)
+    with pytest.raises((RuntimeError, ValueError, KeyError)):
+        full(batch, digest)
+    assert not runner.batch2_paths("full")[1].exists()
     assert batch.worker.call_count == 1
 
 
-def test_review_receipt_survives_restart_and_full_worker_needs_review(batch):
-    digest = pilot(batch)["pilot_result_sha256"]
-    with runner.ExecutionLock(runner.batch2_paths()[2]) as shared:
-        _, binding = runner.read_batch2(batch.base)
-        with runner.BatchBudget(batch.output, binding, execution_lock=shared, require_existing=True) as budget:
-            runner.approve_pilot_resources(batch.output, budget, digest)
-    before = (batch.output / "pilot-resource-review.json").read_bytes()
-    full(batch, digest)
-    assert (batch.output / "pilot-resource-review.json").read_bytes() == before
-
-
 def test_failed_preflight_prevents_claim_creation(batch, monkeypatch):
-    monkeypatch.setattr(runner, "batch2_preflight", lambda raw: {"execution_ready": False})
+    monkeypatch.setattr(runner, "batch2_preflight", lambda *args: {"execution_ready": False})
     with pytest.raises(RuntimeError, match="no allocation"):
         pilot(batch)
     assert not runner.batch2_paths()[1].exists()
@@ -197,7 +203,7 @@ def test_state_corruption_and_expiration_never_refresh_budget(batch, kind, monke
     elif kind == "rollback": monkeypatch.setattr(runner.time, "time", lambda: state["started"] - 1)
     else: runner.batch2_paths()[1].write_text("{}")
     with pytest.raises((RuntimeError, ValueError, KeyError)):
-        runner.read_batch2(batch.base)
+        runner.read_batch2(runner.batch2_phase_binding("pilot"))
     with pytest.raises(FileExistsError):
         pilot(batch)
     if kind != "claim": assert runner.batch2_paths()[1].read_bytes() == original_claim
@@ -205,16 +211,101 @@ def test_state_corruption_and_expiration_never_refresh_budget(batch, kind, monke
 
 
 def test_global_lock_shared_with_prior_attempts_and_no_claim_on_contention(batch):
-    assert runner.batch2_paths()[2] == runner.attempt_paths()[2]
+    assert runner.batch2_paths()[2] == runner.batch2_paths("full")[2] == runner.attempt_paths()[2]
     with runner.ExecutionLock(runner.attempt_paths()[2]):
         with pytest.raises(OSError): pilot(batch)
     assert not runner.batch2_paths()[1].exists()
     batch.worker.assert_not_called()
 
 
+@pytest.mark.parametrize("name", ["m02-b-batch2", "m02-b-batch2.claim.json", "m02-b-batch2.claim.json.pending"])
+def test_legacy_state_blocks_new_claims_without_migration(batch, name):
+    path = runner.ROOT / "evidence" / name
+    if name == "m02-b-batch2":
+        path.mkdir()
+        (path / "budget.json").write_bytes(b"expired legacy allocation")
+        preserved = (path / "budget.json").read_bytes()
+    else:
+        path.write_bytes(b"corrupt legacy allocation")
+        preserved = path.read_bytes()
+    with pytest.raises(RuntimeError, match="Legacy"):
+        pilot(batch)
+    assert (path / "budget.json").read_bytes() == preserved if path.is_dir() else path.read_bytes() == preserved
+    assert not (runner.ROOT / "evidence/m02-b-batch2-v2-pilot.claim.json").exists()
+    batch.worker.assert_not_called()
+
+
+@pytest.mark.parametrize("phase,limit", [("pilot", 180), ("full", 1620)])
+def test_phase_claim_expiration_and_missing_state_fail_closed(batch, monkeypatch, phase, limit):
+    digest = pilot(batch)["pilot_result_sha256"] if phase == "full" else None
+    base = runner.batch2_phase_binding(phase, digest)
+    with runner.ExecutionLock(runner.batch2_paths(phase)[2]) as shared:
+        output, binding = runner.create_batch2(base, shared, phase=phase)
+        state = json.loads((output / "budget.json").read_text())
+        original = runner.batch2_paths(phase)[1].read_bytes()
+        monkeypatch.setattr(runner.time, "time", lambda: state["started"] + limit)
+        with pytest.raises(RuntimeError, match="expired"):
+            runner.read_batch2(base, phase=phase)
+        with pytest.raises(FileExistsError):
+            runner.create_batch2(base, shared, phase=phase)
+        assert runner.batch2_paths(phase)[1].read_bytes() == original
+
+
+def test_full_resume_preserves_budget_and_skips_intact_completed_fit(batch):
+    digest = pilot(batch)["pilot_result_sha256"]
+    base = runner.batch2_phase_binding("full", digest)
+    with runner.ExecutionLock(runner.batch2_paths("full")[2]) as shared:
+        output, binding = runner.create_batch2(base, shared, phase="full")
+        with runner.BatchBudget(output, binding, execution_lock=shared, require_existing=True) as budget:
+            started = budget.data["started"]
+            key = "full-rf48-l8-f1"
+            budget.begin(key, 120)
+            value = report("full", "rf48-l8", 1)
+            value["reproducibility"] = binding
+            path = output / (key + ".json")
+            runner.atomic_json(path, value)
+            budget.finish(key, "PASS", runner.text_hash(path))
+    summary = runner.run_batch(batch.raw, "full", batch_id="batch-2", execute_authorized=True, resume_attempt=True, pilot_resource_review=digest)
+    assert batch.worker.call_count == 12  # one pilot plus eleven remaining full fits
+    assert summary["reserved_seconds"] == 1500
+    assert json.loads((output / "budget.json").read_text())["started"] == started
+
+
+def test_full_insufficient_remaining_time_blocks_all_fits(batch):
+    digest = pilot(batch)["pilot_result_sha256"]
+    base = runner.batch2_phase_binding("full", digest)
+    with runner.ExecutionLock(runner.batch2_paths("full")[2]) as shared:
+        output, _ = runner.create_batch2(base, shared, phase="full", clock=lambda: runner.time.time() - 121)
+    with pytest.raises(RuntimeError, match="remaining budget"):
+        runner.run_batch(batch.raw, "full", batch_id="batch-2", execute_authorized=True, resume_attempt=True, pilot_resource_review=digest)
+    assert batch.worker.call_count == 1
+    assert json.loads((output / "budget.json").read_text())["reserved_seconds"] == 0
+
+
+@pytest.mark.parametrize("phase", ["pilot", "full"])
+def test_private_worker_verifies_phase_claim_and_reservation_without_fitting(batch, monkeypatch, phase):
+    digest = pilot(batch)["pilot_result_sha256"] if phase == "full" else None
+    base = runner.batch2_phase_binding(phase, digest)
+    case = "xgb48" if phase == "pilot" else "rf48-l8"
+    with runner.ExecutionLock(runner.batch2_paths(phase)[2]) as shared:
+        output, binding = runner.create_batch2(base, shared, phase=phase)
+        with runner.BatchBudget(output, binding, execution_lock=shared, require_existing=True) as budget:
+            budget.begin(runner.case_key(phase, case, 1), 120)
+            scratch = output / "scratch-synthetic"
+            scratch.mkdir()
+            path = scratch / "spec.json"
+            runner.atomic_json(path, {"raw_dir": str(batch.raw), "phase": phase, "case": case, "fold": 1, "binding": binding, "execute_authorized": True})
+            monkeypatch.setattr(runner, "bindings", lambda: {})
+            execute = Mock(return_value={"status": "PASS"})
+            monkeypatch.setattr(runner, "execute_case", execute)
+            monkeypatch.chdir(scratch)
+            assert runner.main(["--worker-spec", str(path), "--execute-authorized"]) == 0
+            execute.assert_called_once_with(str(batch.raw), phase, case, 1, execute_authorized=True, batch_id="batch-2")
+
+
 def test_explicit_authorization_and_pilot_only_first_creation(batch):
     with pytest.raises(PermissionError): runner.run_batch2(batch.raw, "pilot", create_attempt=True)
-    with pytest.raises(ValueError): runner.run_batch2(batch.raw, "full", execute_authorized=True, create_attempt=True)
+    with pytest.raises(PermissionError): runner.run_batch2(batch.raw, "full", execute_authorized=True, create_attempt=True)
     assert not runner.batch2_paths()[1].exists()
     batch.worker.assert_not_called()
 
@@ -222,48 +313,56 @@ def test_explicit_authorization_and_pilot_only_first_creation(batch):
 def test_atomic_creation_partial_failure_is_consumed_not_recreated(batch, monkeypatch):
     monkeypatch.setattr(runner, "atomic_json", Mock(side_effect=OSError("synthetic crash")))
     with runner.ExecutionLock(runner.batch2_paths()[2]) as shared:
-        with pytest.raises(OSError): runner.create_batch2(batch.base, shared)
+        with pytest.raises(OSError): runner.create_batch2(runner.batch2_phase_binding("pilot"), shared)
         claim = runner.batch2_paths()[1].read_bytes()
-        with pytest.raises(FileExistsError): runner.create_batch2(batch.base, shared)
-        with pytest.raises(RuntimeError): runner.read_batch2(batch.base)
+        with pytest.raises(FileExistsError): runner.create_batch2(runner.batch2_phase_binding("pilot"), shared)
+        with pytest.raises(RuntimeError): runner.read_batch2(runner.batch2_phase_binding("pilot"))
         assert runner.batch2_paths()[1].read_bytes() == claim
 
 
-def test_idle_review_time_cannot_extend_allowance(batch, monkeypatch):
+def test_delayed_review_leaves_full_allowance_fresh_and_pilot_immutable(batch, monkeypatch):
     result = pilot(batch)
     state = json.loads((batch.output / "budget.json").read_text())
-    monkeypatch.setattr(runner.time, "time", lambda: state["started"] + 301)
-    with pytest.raises(RuntimeError, match="remaining budget"):
-        full(batch, result["pilot_result_sha256"])
-    assert not (batch.output / "pilot-resource-review.json").exists()
-    assert batch.worker.call_count == 1
+    before = {p.name: p.read_bytes() for p in batch.output.iterdir()}
+    monkeypatch.setattr(runner.time, "time", lambda: state["started"] + 86400)
+    assert not runner.batch2_paths("full")[1].exists()
+    summary = full(batch, result["pilot_result_sha256"])
+    full_ledger = json.loads((runner.batch2_paths("full")[0] / "budget.json").read_text())
+    assert full_ledger["started"] == state["started"] + 86400
+    assert full_ledger["reserved_seconds"] == 1500
+    assert summary["wall_seconds_remaining"] > 1600
+    assert before == {p.name: p.read_bytes() for p in batch.output.iterdir()}
+    assert runner.finalized_batch2_pilot()["result_sha256"] == result["pilot_result_sha256"]
 
 
 @pytest.mark.parametrize("failure", ["FAIL", "RUNNING"])
 def test_failed_or_interrupted_worker_blocks_restart(batch, failure):
     with runner.ExecutionLock(runner.batch2_paths()[2]) as shared:
-        output, binding = runner.create_batch2(batch.base, shared)
+        output, binding = runner.create_batch2(runner.batch2_phase_binding("pilot"), shared)
         with runner.BatchBudget(output, binding, execution_lock=shared, require_existing=True) as budget:
             budget.begin("pilot-xgb48-f1", 120)
             if failure == "FAIL": budget.finish("pilot-xgb48-f1", "FAIL", "a"*64)
     with pytest.raises(RuntimeError, match="interrupted"):
-        runner.read_batch2(batch.base)
+        runner.read_batch2(runner.batch2_phase_binding("pilot"))
     batch.worker.assert_not_called()
 
 
-def test_1800_budget_and_120_plus_5_reservation_persist(tmp_path):
+def test_180_budget_and_120_plus_5_reservation_persist(tmp_path):
     clock = Clock()
-    binding = {"batch_id": "batch-2"}
+    binding = {"batch_id": "batch-2", "budget_version": 2, "budget_phase": "pilot"}
     with runner.BatchBudget(tmp_path, binding, clock=clock.wall, monotonic=clock.monotonic) as budget:
-        assert budget.wall_remaining() == 1800
+        assert budget.wall_remaining() == 180
         with pytest.raises(ValueError): budget.begin("pilot-rf48-l8-f1", 120)
         with pytest.raises(ValueError): budget.begin("full-xgb48-f1", 121)
         budget.begin("pilot-xgb48-f1", 120)
         budget.finish("pilot-xgb48-f1", "PASS", "a"*64)
-    clock.advance(1700)
+    clock.advance(100)
     with runner.BatchBudget(tmp_path, binding, clock=clock.wall, monotonic=clock.monotonic) as budget:
-        assert budget.data["reserved_seconds"] == 125 and budget.wall_remaining() == 100
-        with pytest.raises(RuntimeError, match="exhausted"): budget.begin("full-xgb48-f1", 120)
+        assert budget.data["reserved_seconds"] == 125 and budget.wall_remaining() == 80
+        with pytest.raises(ValueError): budget.begin("full-xgb48-f1", 120)
+        with pytest.raises(RuntimeError, match="exhausted"):
+            budget.data["cases"] = {}; budget.data["reserved_seconds"] = 0
+            budget.begin("pilot-xgb48-f1", 120)
 
 
 def test_altered_eligibility_stops_full_without_comparison(batch):
@@ -275,7 +374,7 @@ def test_altered_eligibility_stops_full_without_comparison(batch):
         return value
     batch.worker.side_effect = mismatch
     with pytest.raises(RuntimeError, match="Case failed"): full(batch, digest)
-    assert not (batch.output / "full-summary.json").exists()
+    assert not (runner.batch2_paths("full")[0] / "full-summary.json").exists()
 
 
 @pytest.mark.parametrize("field,value", [("timed_out", True), ("active_processes_after_cleanup", 1), ("allowed_logical_cpus", 8), ("peak_job_commit_bytes", 0)])
@@ -289,14 +388,14 @@ def test_unsafe_pilot_cannot_pass_review(batch, field, value):
     with pytest.raises(ValueError, match="Pilot resource"):
         pilot(batch)
     assert batch.worker.call_count == 1
-    assert not (batch.output / "pilot-resource-review.json").exists()
+    assert not runner.batch2_paths("full")[1].exists()
 
 
 def test_default_batch2_cli_preflight_never_claims_or_dispatches(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     work = Mock()
     monkeypatch.setattr(runner, "run_batch", work)
-    monkeypatch.setattr(runner, "batch2_preflight", lambda raw=None: {"execution_ready": False})
+    monkeypatch.setattr(runner, "batch2_preflight", lambda *args: {"execution_ready": False})
     assert runner.main(["--batch-id", "batch-2"]) == 0
     assert json.loads(capsys.readouterr().out)["training_executed"] is False
     work.assert_not_called()

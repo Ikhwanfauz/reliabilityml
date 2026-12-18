@@ -1,0 +1,16 @@
+{
+  "schema_version": 2,
+  "batch_id": "batch-2",
+  "experiment_configuration": "configs/evaluation/fd001-optimization-v1.json",
+  "pilot_budget_seconds": 180,
+  "full_budget_seconds": 1620,
+  "combined_budget_seconds": 1800,
+  "worker_seconds": 120,
+  "cleanup_seconds": 5,
+  "threads": 4,
+  "pilot_namespace": "m02-b-batch2-v2-pilot",
+  "full_namespace": "m02-b-batch2-v2-full",
+  "full_requires_finalized_pilot_and_explicit_resource_review": true,
+  "legacy_state_policy": "reject_without_migration",
+  "review_time": "between_allocations_before_full_claim"
+}
