@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "binding": {
+    "config_sha256": "744cb28d516878a3e3c83b47df1eb5436c2ffe6f488ea50619354e35139573c8",
+    "frozen_checksums_sha256": "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb",
+    "source_sha256": {
+      "src/reliabilityml/ablation_runner.py": "57648a19801d19b17aba68f666ed3b33e666e1552e556f012cfbbba32ce35269",
+      "scripts/run_fd001_ablation.py": "3f332838c7e69a4622dd2a531151b790f6543dfbe7f36807a63353a1e9ed7510",
+      "src/reliabilityml/evaluation_supervisor.py": "5405eed98dfaf946ab60479f0e15acf2b22603bbbcdff6033c1e34b427741185"
+    },
+    "runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    }
+  },
+  "started": 1797616217.808439,
+  "last_seen": 1797616255.178869,
+  "reserved_seconds": 260,
+  "cases": {
+    "pilot-rf33-f1": {
+      "status": "PASS",
+      "reserved_seconds": 65,
+      "result_sha256": "23c97f9c8d57e688ac3c026e8db5d7e0362742b1c914d36e022dc6d2cf58c255"
+    },
+    "pilot-rf48-f1": {
+      "status": "PASS",
+      "reserved_seconds": 65,
+      "result_sha256": "e37a4e7426d2e8512e295c573d6f89c152e8927197a60f53246b6327b5611ef1"
+    },
+    "pilot-rf93-f1": {
+      "status": "PASS",
+      "reserved_seconds": 65,
+      "result_sha256": "8e713fee6039983622383a52413a4f7f9cba02a9aa85738485c38768468cc423"
+    },
+    "pilot-ridge33-f1": {
+      "status": "PASS",
+      "reserved_seconds": 65,
+      "result_sha256": "5dbfac111ea0c59efeb3a115b0353064063da753260f8c4f0a2977e2f57508ec"
+    }
+  }
+}

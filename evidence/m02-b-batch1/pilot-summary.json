@@ -1,0 +1,29 @@
+{
+  "phase": "pilot",
+  "use": "engineering_capacity_only_not_model_selection",
+  "case_count": 4,
+  "ranking": null,
+  "reproducibility": {
+    "config_sha256": "744cb28d516878a3e3c83b47df1eb5436c2ffe6f488ea50619354e35139573c8",
+    "frozen_checksums_sha256": "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb",
+    "source_sha256": {
+      "src/reliabilityml/ablation_runner.py": "57648a19801d19b17aba68f666ed3b33e666e1552e556f012cfbbba32ce35269",
+      "scripts/run_fd001_ablation.py": "3f332838c7e69a4622dd2a531151b790f6543dfbe7f36807a63353a1e9ed7510",
+      "src/reliabilityml/evaluation_supervisor.py": "5405eed98dfaf946ab60479f0e15acf2b22603bbbcdff6033c1e34b427741185"
+    },
+    "runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    }
+  },
+  "reserved_seconds": 260,
+  "wall_seconds_remaining": 3562.6455376148224,
+  "limitations": [
+    "RAM monitored, not OS-capped",
+    "CPU affinity/pools limited to four; OS helper threads may exceed four",
+    "Historical development exposure; no official-test selection or champion changes",
+    "Pilot scores are not final model-selection evidence"
+  ]
+}

@@ -1,0 +1,215 @@
+{
+  "status": "PASS",
+  "phase": "pilot",
+  "case": "rf48",
+  "fold": 1,
+  "training_keys_sha256": "b68e6615cd943e0e2d0db78e437fcd3108a6f89c5e8ea953ab1055e3b7fd8128",
+  "endpoint_keys_sha256": "f853800c61edbad07e88bfebea513bfc4d0e8950faf957c28e650c7c43370556",
+  "fit_rows": 11143,
+  "sample_count": 27,
+  "check_engine_ids": [
+    2,
+    6,
+    8,
+    10,
+    14,
+    16,
+    18,
+    23,
+    27,
+    29,
+    31,
+    33,
+    39,
+    44,
+    47,
+    55,
+    58,
+    59,
+    63,
+    64,
+    68,
+    69,
+    71,
+    81,
+    84,
+    85,
+    94
+  ],
+  "feature_names": [
+    "cycle",
+    "setting_1",
+    "setting_2",
+    "sensor_2",
+    "sensor_3",
+    "sensor_4",
+    "sensor_6",
+    "sensor_7",
+    "sensor_8",
+    "sensor_9",
+    "sensor_11",
+    "sensor_12",
+    "sensor_13",
+    "sensor_14",
+    "sensor_15",
+    "sensor_17",
+    "sensor_20",
+    "sensor_21",
+    "sensor_2_mean_5",
+    "sensor_3_mean_5",
+    "sensor_4_mean_5",
+    "sensor_6_mean_5",
+    "sensor_7_mean_5",
+    "sensor_8_mean_5",
+    "sensor_9_mean_5",
+    "sensor_11_mean_5",
+    "sensor_12_mean_5",
+    "sensor_13_mean_5",
+    "sensor_14_mean_5",
+    "sensor_15_mean_5",
+    "sensor_17_mean_5",
+    "sensor_20_mean_5",
+    "sensor_21_mean_5",
+    "sensor_2_std_5",
+    "sensor_3_std_5",
+    "sensor_4_std_5",
+    "sensor_6_std_5",
+    "sensor_7_std_5",
+    "sensor_8_std_5",
+    "sensor_9_std_5",
+    "sensor_11_std_5",
+    "sensor_12_std_5",
+    "sensor_13_std_5",
+    "sensor_14_std_5",
+    "sensor_15_std_5",
+    "sensor_17_std_5",
+    "sensor_20_std_5",
+    "sensor_21_std_5"
+  ],
+  "feature_names_sha256": "f2c9955b81292323e5f81b2bd4a6f90666ea4995e4bee1c7cb79b2d873d5f061",
+  "raw": {
+    "count": 27,
+    "mae": 21.9300013666221,
+    "rmse": 29.91408474870296,
+    "mean_signed_error": -0.7956183690746659,
+    "by_actual_rul": {
+      "0-30": {
+        "count": 5,
+        "mae": 8.20693773016835,
+        "rmse": 12.04624130619435,
+        "mean_signed_error": 4.979016826643042
+      },
+      "31-100": {
+        "count": 13,
+        "mae": 17.21568449269195,
+        "rmse": 20.90191904994461,
+        "mean_signed_error": 7.055079025116938
+      },
+      ">100": {
+        "count": 9,
+        "mae": 36.36349442699552,
+        "rmse": 44.417068896075854,
+        "mean_signed_error": -15.343645269416823
+      }
+    }
+  },
+  "zero_clipped": {
+    "count": 27,
+    "mae": 21.9300013666221,
+    "rmse": 29.91408474870296,
+    "mean_signed_error": -0.7956183690746659,
+    "by_actual_rul": {
+      "0-30": {
+        "count": 5,
+        "mae": 8.20693773016835,
+        "rmse": 12.04624130619435,
+        "mean_signed_error": 4.979016826643042
+      },
+      "31-100": {
+        "count": 13,
+        "mae": 17.21568449269195,
+        "rmse": 20.90191904994461,
+        "mean_signed_error": 7.055079025116938
+      },
+      ">100": {
+        "count": 9,
+        "mae": 36.36349442699552,
+        "rmse": 44.417068896075854,
+        "mean_signed_error": -15.343645269416823
+      }
+    }
+  },
+  "clipping": {
+    "changed_count": 0,
+    "raw_minimum": 12.314251199097898,
+    "maximum_adjustment": 0.0
+  },
+  "fit_seconds": 1.0780000000377186,
+  "worker_wall_seconds": 5.60899999999674,
+  "threadpools": [
+    {
+      "internal_api": "mkl",
+      "num_threads": 4
+    },
+    {
+      "internal_api": "openmp",
+      "num_threads": 4
+    },
+    {
+      "internal_api": "openmp",
+      "num_threads": 4
+    }
+  ],
+  "device": "cpu",
+  "gpu_used": false,
+  "assessment": "engineering_capacity_only_not_model_selection",
+  "training_data_sha256": "963b5e22825b34d8b21c69e1aeb4af3e647050eb672ee8834ba4b5d91d2de0f8",
+  "resources": {
+    "timed_out": false,
+    "exit_code": 0,
+    "wall_seconds": 6.577999999979511,
+    "timeout_seconds": 60,
+    "cpu_thread_limit": 4,
+    "affinity_mask": 15,
+    "allowed_logical_cpus": 4,
+    "peak_job_commit_bytes": 158855168,
+    "memory_enforcement": "monitoring-only",
+    "total_job_processes": 3,
+    "active_processes_after_cleanup": 0,
+    "job_cpu_seconds": 5.796875,
+    "isolation": "Windows Job Object; suspended assignment; kill-on-close; no breakaway"
+  },
+  "preflight": {
+    "os": "Windows",
+    "logical_cpus": 16,
+    "available_logical_cpus": 16,
+    "total_ram_bytes": 16873545728,
+    "available_ram_bytes": 4957622272,
+    "memory_load_percent": 70,
+    "cpu_busy_percent": 11.458333333333337,
+    "gpu_visibility": "registry_visible",
+    "gpu_adapters": [
+      "Intel(R) UHD Graphics",
+      "NVIDIA GeForce RTX 5050 Laptop GPU"
+    ],
+    "gpu_used": false,
+    "execution_ready": true,
+    "stop_reasons": [],
+    "ram_enforcement": "monitoring-only"
+  },
+  "reproducibility": {
+    "config_sha256": "744cb28d516878a3e3c83b47df1eb5436c2ffe6f488ea50619354e35139573c8",
+    "frozen_checksums_sha256": "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb",
+    "source_sha256": {
+      "src/reliabilityml/ablation_runner.py": "57648a19801d19b17aba68f666ed3b33e666e1552e556f012cfbbba32ce35269",
+      "scripts/run_fd001_ablation.py": "3f332838c7e69a4622dd2a531151b790f6543dfbe7f36807a63353a1e9ed7510",
+      "src/reliabilityml/evaluation_supervisor.py": "5405eed98dfaf946ab60479f0e15acf2b22603bbbcdff6033c1e34b427741185"
+    },
+    "runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    }
+  }
+}
