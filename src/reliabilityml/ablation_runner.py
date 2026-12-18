@@ -10,6 +10,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import shutil
 import sys
 import tempfile
 import time
@@ -21,6 +22,10 @@ FROZEN = ROOT / "configs/evaluation/fd001-v1"
 EVIDENCE = ROOT / "evidence/m02-b-batch1"
 ANCHOR = "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb"
 CASES = ("rf33", "rf48", "rf93", "ridge33")
+B2_CONFIG = ROOT / "configs/evaluation/fd001-optimization-v1.json"
+B2_CASES = ("rf48-l8", "rf48-d10", "rf48-mf07", "xgb48")
+B1_VERIFICATION_SHA256 = "cad36032ce32a0903865b14420f4d0393f64741209f6e67010a412eaf0fab0af"
+B1_REFERENCE_SHA256 = "93fbd0da7684349b8c8a65e594bd4ecf8831dd2ea9e0be900682009eadcc48b1"
 PILOT_ANCHORS = {
     "budget.json": "6f9e845400504e8823f16d05e556fafe669db7bf87dcb0a2c6dd983b0933dd4a",
     "pilot-rf33-f1.json": "23c97f9c8d57e688ac3c026e8db5d7e0362742b1c914d36e022dc6d2cf58c255",
@@ -58,6 +63,97 @@ def load_config():
     if config != required:
         raise ValueError("Unapproved ablation configuration")
     return config
+
+
+def load_batch2_config():
+    config = json.loads(B2_CONFIG.read_text())
+    required = {
+        "schema_version": 1, "batch_id": "batch-2", "baseline": "f7714f5c1d077c8394550167bd40f7c40efff0e3",
+        "cases": list(B2_CASES), "pilot_cases": ["xgb48"], "pilot_folds": [1], "full_folds": [1, 2, 3],
+        "rf": {**load_config()["rf"], "max_features": 1.0, "bootstrap": True, "criterion": "squared_error", "min_samples_split": 2},
+        "rf_overrides": {"rf48-l8": {"min_samples_leaf": 8}, "rf48-d10": {"max_depth": 10}, "rf48-mf07": {"max_features": 0.7}},
+        "xgb": {"n_estimators": 200, "max_depth": 3, "learning_rate": 0.05, "min_child_weight": 5, "subsample": 0.9, "colsample_bytree": 0.9, "reg_lambda": 1, "reg_alpha": 0, "gamma": 0, "max_bin": 256, "tree_method": "hist", "device": "cpu", "random_state": 42, "n_jobs": 4, "objective": "reg:squarederror", "booster": "gbtree", "early_stopping_rounds": None, "eval_metric": "rmse"},
+        "xgboost_cpu_version": "3.2.0", "threads": 4, "pilot_seconds": 120, "full_seconds": 120, "cleanup_seconds": 5, "batch_seconds": 1800,
+        "minimum_available_ram_bytes": 2*1024**3, "maximum_memory_load_percent": 90, "maximum_cpu_busy_percent": 95, "minimum_disk_free_bytes": 512*1024**2,
+        "device": "cpu", "ram_enforcement": "monitoring-only", "features": 48, "training_eligibility": "all_training_cycles",
+        "pilot_use": "engineering_capacity_only_not_model_selection", "assessment": "reused_previously_examined_development_CV_not_independent_validation",
+    }
+    reference = config.get("reference_sha256", {})
+    expected_names = {f"evidence/m02-b-batch1-attempt-2/full-{case}-f{fold}.json" for case in CASES for fold in (1, 2, 3)} | {"evidence/m02-b-batch1-attempt-2/full-summary.json", "evidence/m02-b-batch1-attempt-2/verification.json", "evidence/m02-b-batch1-attempt-2.claim.json"}
+    if {key: value for key, value in config.items() if key != "reference_sha256"} != required or set(reference) != expected_names or canonical_hash(reference) != B1_REFERENCE_SHA256 or reference["evidence/m02-b-batch1-attempt-2/verification.json"] != B1_VERIFICATION_SHA256:
+        raise ValueError("Unapproved Batch 2 configuration/reference")
+    return config
+
+
+def xgb_compatibility():
+    """Metadata/native import checks only; no Booster construction, fit or GPU."""
+    if version("xgboost-cpu") != "3.2.0":
+        raise RuntimeError("Pinned xgboost-cpu 3.2.0 required")
+    import xgboost
+    info = xgboost.build_info()
+    if xgboost.__version__ != "3.2.0" or info.get("USE_CUDA") is not False or info.get("USE_OPENMP") is not True:
+        raise RuntimeError("CPU-only XGBoost compatibility not verified")
+    return {"version": xgboost.__version__, "use_cuda": False, "use_openmp": True, "training_tested": False}
+
+
+def verify_batch1_reference():
+    config = load_batch2_config()
+    for name, expected in config["reference_sha256"].items():
+        path = (ROOT / name).resolve()
+        if not path.is_relative_to(ROOT) or path.is_symlink() or byte_hash(path) != expected:
+            raise ValueError("Batch 1 reference byte integrity mismatch")
+    verification = json.loads((ROOT / "evidence/m02-b-batch1-attempt-2/verification.json").read_text())
+    summary = json.loads((ROOT / "evidence/m02-b-batch1-attempt-2/full-summary.json").read_text())
+    if verification["status"] != "PASS" or summary["attempt_id"] != "attempt-2" or summary["models"]["rf48"]["zero_clipped"]["pooled"]["count"] != 80:
+        raise ValueError("Invalid completed RF48 reference")
+    if byte_hash(ROOT / "evidence/m02-b-batch1-attempt-2/full-summary.json") != verification["full_summary_sha256"]:
+        raise ValueError("Reference summary/verification mismatch")
+    return {"checkpoint": config["baseline"], "file_sha256": config["reference_sha256"]}
+
+
+def batch2_bindings():
+    return {**bindings(), "batch_id": "batch-2", "batch2_config_sha256": text_hash(B2_CONFIG), "batch1_reference": verify_batch1_reference(), "xgboost": xgb_compatibility()}
+
+
+def batch2_preflight(raw_dir=None):
+    """Read-only until operator approval; no lock, claim or budget writes."""
+    config = load_batch2_config()
+    hardware = preflight(config)
+    reasons = list(hardware["stop_reasons"])
+    free = shutil.disk_usage(ROOT).free
+    if free < config["minimum_disk_free_bytes"]:
+        reasons.append("low_disk_space")
+    checks = {}
+    for name, operation in (("references", verify_batch1_reference), ("original_pilot", verify_pilot_reference), ("frozen_sources", _frozen), ("xgboost", xgb_compatibility)):
+        try:
+            operation()
+            checks[name] = "PASS"
+        except (OSError, RuntimeError, ValueError, KeyError, ImportError):
+            reasons.append(name + "_unverified")
+            checks[name] = "BLOCKED"
+    if raw_dir is None:
+        reasons.append("training_dataset_not_supplied")
+    else:
+        try:
+            load_training_protocol(raw_dir)
+            checks["training_dataset"] = "PASS"
+        except (OSError, RuntimeError, ValueError, KeyError):
+            reasons.append("training_dataset_unverified")
+    budget_status = {"state": "unclaimed", "remaining_seconds": 1800, "required_seconds": 1625}
+    try:
+        output, claim, _ = batch2_paths()
+        if output.exists() or claim.exists():
+            read_batch2(batch2_bindings())
+            ledger = json.loads((output / "budget.json").read_text())
+            remaining = min(1800 - (time.time() - ledger["started"]), 1800 - ledger["reserved_seconds"])
+            required = sum(125 for key in BatchBudget(output, ledger["binding"])._allowed_cases() if key not in ledger["cases"])
+            budget_status = {"state": "claimed", "remaining_seconds": remaining, "required_seconds": required}
+            if remaining < required:
+                reasons.append("insufficient_remaining_batch_budget")
+    except (OSError, RuntimeError, ValueError, KeyError, ImportError):
+        reasons.append("batch2_state_unverified_or_consumed")
+        budget_status = {"state": "blocked"}
+    return {**hardware, "disk_free_bytes": free, "checks": checks, "stop_reasons": reasons, "execution_ready": not reasons, "budget_seconds": 1800, "pilot_and_full_reservation_seconds": 1625, "budget": budget_status, "gpu_used": False}
 
 
 def _hardware():
@@ -190,13 +286,14 @@ class ExecutionLock:
 class BatchBudget:
     """Exclusive OS lock + atomic ledger; reservations are never refunded.
 
-    Both a first-start absolute one-hour deadline (idle time included) and
+    Both a first-start absolute deadline (idle time included) and
     cumulative reservations apply. Clock rollback, corruption, changed binding
     or an interrupted case blocks continuation rather than resetting budget.
     """
-    def __init__(self, directory, binding, *, clock=time.time, monotonic=time.monotonic, execution_lock=None, require_existing=False):
+    def __init__(self, directory, binding, *, clock=None, monotonic=None, execution_lock=None, require_existing=False):
         self.root, self.binding = Path(directory), binding
-        self.clock, self.monotonic = clock, monotonic
+        self.clock = time.time if clock is None else clock
+        self.monotonic = time.monotonic if monotonic is None else monotonic
         self.lock = None
         self.execution_lock = execution_lock
         self.require_existing = require_existing
@@ -246,7 +343,7 @@ class BatchBudget:
         numbers = [data["started"], data["last_seen"], data["reserved_seconds"], self.clock()]
         if any(type(value) not in (int, float) or not math.isfinite(value) for value in numbers):
             raise ValueError("Invalid ledger numbers")
-        if not 0 <= data["reserved_seconds"] <= 3600 or data["started"] > data["last_seen"] or self.clock() < data["last_seen"]:
+        if not 0 <= data["reserved_seconds"] <= self.limit() or data["started"] > data["last_seen"] or self.clock() < data["last_seen"]:
             raise RuntimeError("Invalid budget or clock rollback")
         reserved = sum(item["reserved_seconds"] for item in data["cases"].values())
         if reserved != data["reserved_seconds"]:
@@ -254,18 +351,23 @@ class BatchBudget:
         for key, item in data["cases"].items():
             if key not in self._allowed_cases():
                 raise ValueError("Unknown ledger case")
-            expected = 65 if key.startswith("pilot-") else 245
+            expected = self._allowed_cases()[key] + 5
             if item["reserved_seconds"] != expected or item["status"] not in ("RUNNING", "PASS", "FAIL"):
                 raise ValueError("Invalid case reservation/status")
 
     def _allowed_cases(self):
+        if self.binding.get("batch_id") == "batch-2":
+            return {case_key("pilot", "xgb48", 1): 120, **{case_key("full", case, fold): 120 for case in B2_CASES for fold in (1, 2, 3)}}
         phases = ("full",) if self.binding.get("attempt_id") == "attempt-2" else ("pilot", "full")
         return {case_key(phase, case, fold): (60 if phase == "pilot" else 240) for phase in phases for case in CASES for fold in ([1] if phase == "pilot" else [1, 2, 3])}
+
+    def limit(self):
+        return 1800 if self.binding.get("batch_id") == "batch-2" else 3600
 
     def wall_remaining(self):
         self._validate()
         elapsed = max(self.clock() - self.data["started"], self.initial_elapsed + self.monotonic() - self.mono_start)
-        return 3600 - elapsed
+        return self.limit() - elapsed
 
     def checkpoint(self):
         self._validate()
@@ -277,7 +379,7 @@ class BatchBudget:
         if key in self.data["cases"] or type(seconds) is not int or key not in allowed or seconds != allowed[key]:
             raise ValueError("Invalid or already reserved case")
         reserve = seconds + 5
-        if reserve > min(3600 - self.data["reserved_seconds"], self.wall_remaining()):
+        if reserve > min(self.limit() - self.data["reserved_seconds"], self.wall_remaining()):
             raise RuntimeError("Batch budget exhausted")
         self.data["reserved_seconds"] += reserve
         self.data["cases"][key] = {"status": "RUNNING", "reserved_seconds": reserve}
@@ -390,6 +492,15 @@ def prepare_fold(history, membership, context, feature_count):
 
 
 def make_model(case, phase, config):
+    if config.get("batch_id") == "batch-2":
+        if case not in B2_CASES or phase not in ("pilot", "full") or (phase == "pilot" and case != "xgb48"):
+            raise ValueError("Unapproved Batch 2 matrix case")
+        if case == "xgb48":
+            xgb_compatibility()
+            from xgboost import XGBRegressor
+            return XGBRegressor(**config["xgb"])
+        from sklearn.ensemble import RandomForestRegressor
+        return RandomForestRegressor(**{**config["rf"], **config["rf_overrides"][case]})
     if case not in CASES or phase not in ("pilot", "full"):
         raise ValueError("Unapproved matrix case")
     if case.startswith("rf"):
@@ -404,16 +515,22 @@ def make_model(case, phase, config):
     return make_pipeline(StandardScaler(), Ridge(alpha=config["ridge_alpha"]))
 
 
-def execute_case(raw_dir, phase, case, fold, *, execute_authorized=False):
+def execute_case(raw_dir, phase, case, fold, *, execute_authorized=False, batch_id="batch-1"):
     if not execute_authorized:
         raise PermissionError("Explicit execution authorization is required")
-    config = load_config()
-    if phase not in ("pilot", "full") or case not in CASES or fold not in config[f"{phase}_folds"]:
+    config = load_batch2_config() if batch_id == "batch-2" else load_config()
+    allowed = config.get("pilot_cases", config.get("cases", list(CASES))) if phase == "pilot" else config.get("cases", list(CASES))
+    if batch_id not in ("batch-1", "batch-2") or phase not in ("pilot", "full") or case not in allowed or fold not in config[f"{phase}_folds"]:
         raise ValueError("Case outside approved matrix")
     start = time.monotonic()
     history, frozen = load_training_protocol(raw_dir)
-    features = int(case[2:]) if case.startswith("rf") else 33
+    features = 48 if batch_id == "batch-2" else (int(case[2:]) if case.startswith("rf") else 33)
     x_fit, y_fit, x_check, y_check, identity = prepare_fold(history, frozen["splits.json"]["folds"][fold-1], frozen["endpoints.json"]["contexts"][f"cv_fold_{fold}"], features)
+    if batch_id == "batch-2":
+        verify_batch1_reference()
+        reference = json.loads((ROOT / f"evidence/m02-b-batch1-attempt-2/full-rf48-f{fold}.json").read_text())
+        if any(identity[key] != reference[key] for key in identity) or x_fit.columns.tolist() != reference["feature_names"]:
+            raise ValueError("Batch 2 differs from RF48 reference eligibility/schema")
     from reliabilityml.evaluation_supervisor import process_affinity
     from threadpoolctl import threadpool_limits, threadpool_info
     import numpy as np
@@ -607,11 +724,137 @@ def read_attempt_2(base_binding, reference, *, clock=None, worker_case=None):
     return output, binding
 
 
+def batch2_paths():
+    base = ROOT / "evidence"
+    paths = (base / "m02-b-batch2", base / "m02-b-batch2.claim.json", attempt_paths()[2])
+    for path in paths:
+        if path.resolve() != path or not path.is_relative_to(ROOT) or path.is_symlink():
+            raise ValueError("Unsafe Batch 2 namespace")
+    return paths
+
+
+def create_batch2(binding, shared, *, clock=None):
+    _require_shared_lock(shared)
+    output, claim_path, _ = batch2_paths()
+    if output.exists() or claim_path.exists():
+        raise FileExistsError("Batch 2 allocation already consumed")
+    now = (time.time if clock is None else clock)()
+    if type(now) not in (int, float) or not math.isfinite(now) or now < 0 or binding.get("batch_id") != "batch-2":
+        raise ValueError("Invalid Batch 2 allocation binding/clock")
+    claim = {"schema_version": 1, "batch_id": "batch-2", "purpose": "xgb_resource_pilot_then_reviewed_optimization", "started": now, "budget_seconds": 1800, "binding": binding}
+    with claim_path.open("x", encoding="utf-8", newline="\n") as stream:
+        json.dump(claim, stream, indent=2, allow_nan=False)
+        stream.write("\n"); stream.flush(); os.fsync(stream.fileno())
+    output.mkdir()
+    bound = {**binding, "claim_sha256": byte_hash(claim_path)}
+    atomic_json(output / "budget.json", {"version": 1, "binding": bound, "started": now, "last_seen": now, "reserved_seconds": 0, "cases": {}})
+    return output, bound
+
+
+def _pilot_resources(output, ledger):
+    key = case_key("pilot", "xgb48", 1)
+    state = ledger["cases"].get(key)
+    if state is None or state["status"] != "PASS":
+        raise RuntimeError("Successful XGB resource pilot required before full execution")
+    path = output / (key + ".json")
+    if not path.is_file() or text_hash(path) != state["result_sha256"]:
+        raise ValueError("Pilot evidence changed")
+    result = json.loads(path.read_text())
+    resources = result["resources"]
+    if result["status"] != "PASS" or resources["timed_out"] or resources["exit_code"] != 0 or resources["timeout_seconds"] > 120 or resources["wall_seconds"] > 125 or resources["allowed_logical_cpus"] > 4 or resources["active_processes_after_cleanup"] != 0 or resources["peak_job_commit_bytes"] <= 0:
+        raise ValueError("Pilot resource controls failed")
+    return key, state["result_sha256"], resources
+
+
+def _validate_review(output, ledger):
+    path = output / "pilot-resource-review.json"
+    digest = ledger.get("pilot_resource_review_sha256")
+    if digest is None or not path.is_file() or path.is_symlink() or byte_hash(path) != digest:
+        raise RuntimeError("Explicit, intact pilot resource review required")
+    _, pilot_sha, _ = _pilot_resources(output, ledger)
+    review = json.loads(path.read_text())
+    if review != {"schema_version": 1, "operator_resource_review_asserted": True, "pilot_result_sha256": pilot_sha, "binding_sha256": canonical_hash(ledger["binding"])}:
+        raise ValueError("Pilot resource review binding mismatch")
+
+
+def read_batch2(base_binding, *, clock=None, worker_case=None):
+    output, claim_path, _ = batch2_paths()
+    if not output.is_dir() or not claim_path.is_file() or not (output / "budget.json").is_file():
+        raise RuntimeError("Missing Batch 2 state; never recreate it")
+    if (output / "budget.json").is_symlink() or list(output.glob("*.pending")):
+        raise RuntimeError("Incomplete Batch 2 state")
+    claim = json.loads(claim_path.read_text())
+    started = claim.get("started"); now = (time.time if clock is None else clock)()
+    if type(started) not in (int, float) or not math.isfinite(started) or not math.isfinite(now) or now < started or now-started >= 1800:
+        raise RuntimeError("Batch 2 clock invalid or expired")
+    if claim != {"schema_version": 1, "batch_id": "batch-2", "purpose": "xgb_resource_pilot_then_reviewed_optimization", "started": started, "budget_seconds": 1800, "binding": base_binding}:
+        raise ValueError("Batch 2 claim binding mismatch")
+    bound = {**base_binding, "claim_sha256": byte_hash(claim_path)}
+    ledger = json.loads((output / "budget.json").read_text())
+    if ledger["binding"] != bound or ledger["version"] != 1 or ledger["started"] != started:
+        raise ValueError("Batch 2 ledger/claim mismatch")
+    checker = BatchBudget(output, bound, clock=lambda: now, require_existing=True)
+    checker.data = ledger; checker._validate()
+    for key, state in ledger["cases"].items():
+        if state["status"] == "PASS":
+            path = output / (key + ".json")
+            if not path.is_file() or path.is_symlink() or text_hash(path) != state.get("result_sha256"):
+                raise ValueError("Completed Batch 2 evidence changed")
+            result = json.loads(path.read_text())
+            if result.get("reproducibility") != bound or result.get("status") != "PASS" or case_key(result.get("phase"), result.get("case"), result.get("fold")) != key:
+                raise ValueError("Batch 2 result identity mismatch")
+    unfinished = [key for key, state in ledger["cases"].items() if state["status"] != "PASS"]
+    if unfinished and (unfinished != [worker_case] or ledger["cases"][worker_case]["status"] != "RUNNING"):
+        raise RuntimeError("Failed/interrupted Batch 2 cannot resume")
+    if worker_case is not None and unfinished != [worker_case]:
+        raise RuntimeError("Batch 2 worker lacks active reservation")
+    review_path = output / "pilot-resource-review.json"
+    if review_path.exists() or "pilot_resource_review_sha256" in ledger or (worker_case or "").startswith("full-"):
+        _validate_review(output, ledger)
+    if len(ledger["cases"]) == 13 and not unfinished and worker_case is None:
+        raise RuntimeError("Batch 2 complete; no further activation")
+    return output, bound
+
+
+def approve_pilot_resources(output, budget, reviewed_sha):
+    _, actual, _ = _pilot_resources(output, budget.data)
+    if reviewed_sha != actual:
+        raise ValueError("Operator must explicitly review the exact pilot resource evidence hash")
+    path = output / "pilot-resource-review.json"
+    if path.exists() or "pilot_resource_review_sha256" in budget.data:
+        _validate_review(output, budget.data)
+        return
+    atomic_json(path, {"schema_version": 1, "operator_resource_review_asserted": True, "pilot_result_sha256": actual, "binding_sha256": canonical_hash(budget.data["binding"])})
+    budget.data["pilot_resource_review_sha256"] = byte_hash(path)
+    budget.checkpoint()
+
+
+def run_batch2(raw_dir, phase, *, execute_authorized=False, create_attempt=False, resume_attempt=False, pilot_resource_review=None):
+    if not execute_authorized:
+        raise PermissionError("Separate Batch 2 execution approval required")
+    if phase not in ("pilot", "full") or create_attempt == resume_attempt or (create_attempt and phase != "pilot"):
+        raise ValueError("Batch 2 starts with an exclusive pilot creation; full needs explicit resume")
+    if phase == "full" and pilot_resource_review is None:
+        raise PermissionError("Review completed XGB pilot resources before full execution")
+    config = load_batch2_config()
+    raw = Path(raw_dir).resolve(); output, _, shared_path = batch2_paths()
+    if not raw.is_dir() or raw == output or raw.is_relative_to(ROOT / "evidence") or (ROOT / "evidence").is_relative_to(raw):
+        raise ValueError("Separate approved read-only raw directory required")
+    with ExecutionLock(shared_path) as shared:
+        readiness = batch2_preflight(raw)
+        if not readiness["execution_ready"]:
+            raise RuntimeError("Batch 2 preflight blocked; no allocation activated")
+        base = batch2_bindings()
+        output, bound = create_batch2(base, shared) if create_attempt else read_batch2(base)
+        return _run_locked_batch(raw, phase, config, output, bound, shared, "batch-2", pilot_resource_review)
+
+
 def run_worker(raw_dir, phase, case, fold, output, timeout, binding, *, execute_authorized=False):
     if not execute_authorized:
         raise PermissionError("Explicit worker execution authorization required")
-    config = load_config()
-    if phase not in ("pilot", "full") or case not in CASES or fold not in config[f"{phase}_folds"]:
+    config = load_batch2_config() if binding.get("batch_id") == "batch-2" else load_config()
+    allowed = config.get("pilot_cases", config.get("cases", list(CASES))) if phase == "pilot" else config.get("cases", list(CASES))
+    if phase not in ("pilot", "full") or case not in allowed or fold not in config[f"{phase}_folds"]:
         raise ValueError("Worker outside approved matrix")
     if not math.isfinite(timeout) or not 0 < timeout <= config[f"{phase}_seconds"]:
         raise ValueError("Worker exceeds case deadline")
@@ -659,16 +902,17 @@ def _compatible(records, result):
                 raise ValueError("Models used different eligible rows/endpoints")
 
 
-def summarize(records, phase):
+def summarize(records, phase, cases=CASES, pilot_cases=None):
     import numpy as np
     selected = [record for record in records if record.get("phase") == phase]
-    expected = {(case, fold) for case in CASES for fold in ([1] if phase == "pilot" else [1, 2, 3])}
+    selected_cases = cases if phase == "full" or pilot_cases is None else pilot_cases
+    expected = {(case, fold) for case in selected_cases for fold in ([1] if phase == "pilot" else [1, 2, 3])}
     if {(record["case"], record["fold"]) for record in selected} != expected or len(selected) != len(expected):
         raise ValueError("Incomplete matrix: no model comparison is published")
     for record in selected:
         _compatible([other for other in selected if other is not record], record)
     if phase == "pilot":
-        return {"phase": phase, "use": "engineering_capacity_only_not_model_selection", "case_count": 4, "ranking": None}
+        return {"phase": phase, "use": "engineering_capacity_only_not_model_selection", "case_count": len(expected), "ranking": None}
     output = {"phase": phase, "assessment": "reused_development_CV_descriptive", "ranking": None, "models": {}}
     def pool(scores):
         count = sum(score["count"] for score in scores)
@@ -680,7 +924,7 @@ def summarize(records, phase):
             "rmse": math.sqrt(sum(score["rmse"]**2 * score["count"] for score in scores if score["count"]) / count),
             "mean_signed_error": sum(score["mean_signed_error"] * score["count"] for score in scores if score["count"]) / count,
         }
-    for case in CASES:
+    for case in cases:
         rows = sorted([record for record in selected if record["case"] == case], key=lambda item: item["fold"])
         ids = [engine for row in rows for engine in row["check_engine_ids"]]
         if len(ids) != 80 or len(set(ids)) != 80:
@@ -698,9 +942,15 @@ def summarize(records, phase):
     return output
 
 
-def run_batch(raw_dir, phase="pilot", *, execute_authorized=False, attempt_id=None, create_attempt=False, resume_attempt=False):
+def run_batch(raw_dir, phase="pilot", *, execute_authorized=False, attempt_id=None, create_attempt=False, resume_attempt=False, batch_id="batch-1", pilot_resource_review=None):
     if not execute_authorized:
         raise PermissionError("Separate CEO execution approval and explicit flag are required")
+    if batch_id == "batch-2":
+        if attempt_id is not None:
+            raise ValueError("Batch 2 cannot reuse a Batch 1 attempt ID")
+        return run_batch2(raw_dir, phase, execute_authorized=True, create_attempt=create_attempt, resume_attempt=resume_attempt, pilot_resource_review=pilot_resource_review)
+    if batch_id != "batch-1":
+        raise ValueError("Unknown batch namespace")
     config = load_config()
     if phase not in ("pilot", "full"):
         raise ValueError("Unknown phase")
@@ -732,7 +982,7 @@ def run_batch(raw_dir, phase="pilot", *, execute_authorized=False, attempt_id=No
         return _run_locked_batch(raw, phase, config, output, binding, shared, attempt_id)
 
 
-def _run_locked_batch(raw, phase, config, output, binding, shared, attempt_id):
+def _run_locked_batch(raw, phase, config, output, binding, shared, attempt_id, pilot_resource_review=None):
     _require_shared_lock(shared)
     with BatchBudget(output, binding, execution_lock=shared, require_existing=attempt_id is not None) as budget:
         records = []
@@ -743,17 +993,29 @@ def _run_locked_batch(raw, phase, config, output, binding, shared, attempt_id):
             records.append(json.loads(path.read_text()))
         if phase == "full" and attempt_id is None:
             summarize(records, "pilot")  # No gate based on pilot accuracy/ranking.
-        pending = sum(config[f"{phase}_seconds"] + 5 for fold in config[f"{phase}_folds"] for case in CASES if case_key(phase, case, fold) not in budget.data["cases"])
-        if pending > min(3600 - budget.data["reserved_seconds"], budget.wall_remaining()):
+        is_batch2 = binding.get("batch_id") == "batch-2"
+        active_cases = config.get("pilot_cases", config.get("cases", list(CASES))) if phase == "pilot" else config.get("cases", list(CASES))
+        pending = sum(config[f"{phase}_seconds"] + 5 for fold in config[f"{phase}_folds"] for case in active_cases if case_key(phase, case, fold) not in budget.data["cases"])
+        if is_batch2 and phase == "pilot":
+            pending += sum(125 for case in B2_CASES for fold in (1, 2, 3) if case_key("full", case, fold) not in budget.data["cases"])
+        if pending > min(budget.limit() - budget.data["reserved_seconds"], budget.wall_remaining()):
             raise RuntimeError("Insufficient remaining budget for the complete planned matrix")
+        if is_batch2 and phase == "full":
+            approve_pilot_resources(output, budget, pilot_resource_review)
         for fold in config[f"{phase}_folds"]:
-            for case in CASES:
+            for case in active_cases:
                 key = case_key(phase, case, fold)
                 if key in budget.data["cases"]:
                     continue
-                if attempt_id is not None and verify_pilot_reference() != binding["pilot_reference"]:
+                if is_batch2:
+                    if verify_batch1_reference() != binding["batch1_reference"]:
+                        raise ValueError("Historical Batch 1 evidence changed")
+                elif attempt_id is not None and verify_pilot_reference() != binding["pilot_reference"]:
                     raise ValueError("Historical pilot reference changed")
                 hardware = preflight(config)
+                if is_batch2:
+                    hardware["disk_free_bytes"] = shutil.disk_usage(ROOT).free
+                    hardware["execution_ready"] = hardware["execution_ready"] and hardware["disk_free_bytes"] >= config["minimum_disk_free_bytes"]
                 if not hardware["execution_ready"]:
                     raise RuntimeError("Resource pressure or unknown controls: execution stopped")
                 cap = config[f"{phase}_seconds"]
@@ -778,8 +1040,19 @@ def _run_locked_batch(raw, phase, config, output, binding, shared, attempt_id):
                 if result["status"] != "PASS":
                     raise RuntimeError("Case failed; no automatic retry or partial selection")
                 records.append(result)
-        summary = summarize(records, phase)
-        if attempt_id is not None:
+        summary = summarize(records, phase, cases=config.get("cases", CASES), pilot_cases=config.get("pilot_cases"))
+        if is_batch2:
+            if verify_batch1_reference() != binding["batch1_reference"]:
+                raise ValueError("Historical Batch 1 evidence changed")
+            summary["batch_id"] = "batch-2"
+            if phase == "pilot":
+                _, pilot_sha, resources = _pilot_resources(output, budget.data)
+                summary.update(pilot_result_sha256=pilot_sha, resources_for_operator_review=resources, full_execution_requires_explicit_resource_review=True)
+            else:
+                reference = json.loads((ROOT / "evidence/m02-b-batch1-attempt-2/full-summary.json").read_text())["models"]["rf48"]
+                summary["stored_rf48_reference"] = reference
+                summary["comparison_deltas"] = {case: {metric: summary["models"][case]["zero_clipped"]["pooled"][metric] - reference["zero_clipped"]["pooled"][metric] for metric in ("mae", "rmse", "mean_signed_error")} for case in B2_CASES}
+        elif attempt_id is not None:
             if verify_pilot_reference() != binding["pilot_reference"]:
                 raise ValueError("Historical pilot reference changed")
             summary["attempt_id"] = attempt_id
@@ -793,6 +1066,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-dir", type=Path)
     parser.add_argument("--phase", choices=("pilot", "full"), default="pilot")
+    parser.add_argument("--batch-id", choices=("batch-1", "batch-2"), default="batch-1")
+    parser.add_argument("--pilot-resource-review", help="Exact completed XGB pilot result hash, reviewed by the operator")
     parser.add_argument("--execute-authorized", action="store_true", help="Requires separate CEO execution approval")
     parser.add_argument("--attempt-id", choices=("attempt-2",), help="One separately approved full-execution namespace")
     actions = parser.add_mutually_exclusive_group()
@@ -805,27 +1080,33 @@ def main(argv=None):
             parser.error("Authorized supervised worker specification required")
         spec = json.loads(args.worker_spec.read_text())
         expected_binding = bindings()
-        if spec.get("binding", {}).get("attempt_id") == "attempt-2":
+        worker_batch = spec.get("binding", {}).get("batch_id", "batch-1")
+        if worker_batch == "batch-2":
+            if not Path.cwd().resolve().is_relative_to(batch2_paths()[0]):
+                parser.error("Batch 2 worker outside its namespace")
+            _, expected_binding = read_batch2(batch2_bindings(), worker_case=case_key(spec["phase"], spec["case"], spec["fold"]))
+        elif spec.get("binding", {}).get("attempt_id") == "attempt-2":
             if spec["phase"] != "full" or not Path.cwd().resolve().is_relative_to(attempt_paths()[0]):
                 parser.error("Attempt 2 worker outside its full-execution namespace")
             _, expected_binding = read_attempt_2(expected_binding, verify_pilot_reference(), worker_case=case_key(spec["phase"], spec["case"], spec["fold"]))
         if spec.get("execute_authorized") is not True or spec["binding"] != expected_binding:
             parser.error("Worker binding/authorization mismatch")
         try:
-            result = execute_case(spec["raw_dir"], spec["phase"], spec["case"], spec["fold"], execute_authorized=True)
+            result = execute_case(spec["raw_dir"], spec["phase"], spec["case"], spec["fold"], execute_authorized=True, batch_id=worker_batch)
         except Exception as error:
             result = {"status": "FAIL", "error_category": "case_failed", "error_type": type(error).__name__}
         atomic_json(Path.cwd() / "worker.json", result)
         return 0 if result["status"] == "PASS" else 1
-    config = load_config()
-    if (args.create_attempt or args.resume_attempt) and (not args.execute_authorized or args.attempt_id is None):
+    config = load_batch2_config() if args.batch_id == "batch-2" else load_config()
+    if (args.create_attempt or args.resume_attempt) and (not args.execute_authorized or (args.attempt_id is None and args.batch_id != "batch-2")):
         parser.error("Attempt creation/resume needs explicit selection and execution approval")
     if not args.execute_authorized:
-        print(json.dumps({"mode": "preflight_only", "training_executed": False, "attempt_id": args.attempt_id, "cases": config["cases"], "pilot_folds": [1], "full_folds": [1, 2, 3], "hardware": preflight(config)}, allow_nan=False))
+        readiness = batch2_preflight(args.raw_dir) if args.batch_id == "batch-2" else preflight(config)
+        print(json.dumps({"mode": "preflight_only", "training_executed": False, "batch_id": args.batch_id, "attempt_id": args.attempt_id, "cases": config["cases"], "pilot_folds": [1], "full_folds": [1, 2, 3], "hardware": readiness}, allow_nan=False))
         return 0
     if args.raw_dir is None:
         parser.error("--raw-dir required for explicitly authorized execution")
-    result = run_batch(args.raw_dir, args.phase, execute_authorized=True, attempt_id=args.attempt_id, create_attempt=args.create_attempt, resume_attempt=args.resume_attempt)
+    result = run_batch(args.raw_dir, args.phase, execute_authorized=True, attempt_id=args.attempt_id, create_attempt=args.create_attempt, resume_attempt=args.resume_attempt, batch_id=args.batch_id, pilot_resource_review=args.pilot_resource_review)
     print(json.dumps(result, allow_nan=False))
     return 0
 

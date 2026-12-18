@@ -1,0 +1,97 @@
+{
+  "schema_version": 1,
+  "batch_id": "batch-2",
+  "baseline": "f7714f5c1d077c8394550167bd40f7c40efff0e3",
+  "cases": [
+    "rf48-l8",
+    "rf48-d10",
+    "rf48-mf07",
+    "xgb48"
+  ],
+  "pilot_cases": [
+    "xgb48"
+  ],
+  "pilot_folds": [
+    1
+  ],
+  "full_folds": [
+    1,
+    2,
+    3
+  ],
+  "rf": {
+    "n_estimators": 120,
+    "max_depth": 12,
+    "min_samples_leaf": 3,
+    "max_features": 1.0,
+    "bootstrap": true,
+    "criterion": "squared_error",
+    "min_samples_split": 2,
+    "random_state": 42,
+    "n_jobs": 4
+  },
+  "rf_overrides": {
+    "rf48-l8": {
+      "min_samples_leaf": 8
+    },
+    "rf48-d10": {
+      "max_depth": 10
+    },
+    "rf48-mf07": {
+      "max_features": 0.7
+    }
+  },
+  "xgb": {
+    "n_estimators": 200,
+    "max_depth": 3,
+    "learning_rate": 0.05,
+    "min_child_weight": 5,
+    "subsample": 0.9,
+    "colsample_bytree": 0.9,
+    "reg_lambda": 1,
+    "reg_alpha": 0,
+    "gamma": 0,
+    "max_bin": 256,
+    "tree_method": "hist",
+    "device": "cpu",
+    "random_state": 42,
+    "n_jobs": 4,
+    "objective": "reg:squarederror",
+    "booster": "gbtree",
+    "early_stopping_rounds": null,
+    "eval_metric": "rmse"
+  },
+  "xgboost_cpu_version": "3.2.0",
+  "threads": 4,
+  "pilot_seconds": 120,
+  "full_seconds": 120,
+  "cleanup_seconds": 5,
+  "batch_seconds": 1800,
+  "minimum_available_ram_bytes": 2147483648,
+  "maximum_memory_load_percent": 90,
+  "maximum_cpu_busy_percent": 95,
+  "minimum_disk_free_bytes": 536870912,
+  "device": "cpu",
+  "ram_enforcement": "monitoring-only",
+  "features": 48,
+  "training_eligibility": "all_training_cycles",
+  "pilot_use": "engineering_capacity_only_not_model_selection",
+  "assessment": "reused_previously_examined_development_CV_not_independent_validation",
+  "reference_sha256": {
+    "evidence/m02-b-batch1-attempt-2/full-rf33-f1.json": "3248139687888069431411dcb9c50f9105868943aa2152ba3958f53d9a38ba1d",
+    "evidence/m02-b-batch1-attempt-2/full-rf33-f2.json": "f44f3cce7107c20d35512f6858c77f7b8d7595842d932f4b184fbef3b6626e8e",
+    "evidence/m02-b-batch1-attempt-2/full-rf33-f3.json": "7a493566625e352a26484d8ed68a8209f04bcc0102902c3db2b09a5ba6f76636",
+    "evidence/m02-b-batch1-attempt-2/full-rf48-f1.json": "9082de1a70fbbe9a00bd1f219f9e18675cec1abdaddd9811cc6e89c59ade5140",
+    "evidence/m02-b-batch1-attempt-2/full-rf48-f2.json": "621cbaa80ef03ea5bb8ab642d3ccac891af1ef1f1e035d018fd45de54ab2a468",
+    "evidence/m02-b-batch1-attempt-2/full-rf48-f3.json": "81032b485bebbce771fee8a7fa256a1643528a5ac7d0942a21be2ceaf9120fe3",
+    "evidence/m02-b-batch1-attempt-2/full-rf93-f1.json": "658125e2e3066d14b84d322ef8dfb83727ec8cf776e28d3f69bb5dcb41ace4e5",
+    "evidence/m02-b-batch1-attempt-2/full-rf93-f2.json": "dadbcaa33fe65dd17502519746e7ba8e715dbb7f90c18255890136e0b1618434",
+    "evidence/m02-b-batch1-attempt-2/full-rf93-f3.json": "ba33ea458a44f317e048b66df9f6898895ae01e60a16f34815a3d8806c5db867",
+    "evidence/m02-b-batch1-attempt-2/full-ridge33-f1.json": "198d2b3f07b1e03778db08f67001df87925b8d39812cf1017d49e78d5a3d2b8f",
+    "evidence/m02-b-batch1-attempt-2/full-ridge33-f2.json": "e06ec803b3435e7f9ff31322cad19d08f118f107f97fd1b8ab6606af60201050",
+    "evidence/m02-b-batch1-attempt-2/full-ridge33-f3.json": "42eb4ae1acdf68769eab8690cf91dac4f81df9e4be827d7c518a305e4e688ead",
+    "evidence/m02-b-batch1-attempt-2/full-summary.json": "8a92dd758480b353804917b5ac1f5d8f07607a986ad1b84a071ac3014f52116e",
+    "evidence/m02-b-batch1-attempt-2/verification.json": "cad36032ce32a0903865b14420f4d0393f64741209f6e67010a412eaf0fab0af",
+    "evidence/m02-b-batch1-attempt-2.claim.json": "87cc49603a08ca254356817b5136dfa07c1e09f42528a09a56758b5a59de5d5f"
+  }
+}
