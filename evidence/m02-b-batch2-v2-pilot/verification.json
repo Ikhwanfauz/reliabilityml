@@ -1,0 +1,183 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "checkpoint": "21248523ae39f7c25cfbfeb9d6b4956161564886",
+  "namespace": "m02-b-batch2-v2-pilot",
+  "fits_completed": 1,
+  "fit_seconds": 0.7660000000032596,
+  "worker_wall_seconds": 3.01500000001397,
+  "resources": {
+    "timed_out": false,
+    "exit_code": 0,
+    "wall_seconds": 9.670999999972992,
+    "timeout_seconds": 120,
+    "cpu_thread_limit": 4,
+    "affinity_mask": 15,
+    "allowed_logical_cpus": 4,
+    "peak_job_commit_bytes": 165711872,
+    "memory_enforcement": "monitoring-only",
+    "total_job_processes": 3,
+    "active_processes_after_cleanup": 0,
+    "job_cpu_seconds": 10.8125,
+    "isolation": "Windows Job Object; suspended assignment; kill-on-close; no breakaway"
+  },
+  "threadpools": [
+    {
+      "internal_api": "mkl",
+      "num_threads": 4
+    },
+    {
+      "internal_api": "openmp",
+      "num_threads": 4
+    },
+    {
+      "internal_api": "openmp",
+      "num_threads": 4
+    }
+  ],
+  "budget": {
+    "limit_seconds": 180,
+    "worker_deadline_seconds": 120,
+    "cleanup_seconds": 5,
+    "reserved_seconds": 125,
+    "finalized_elapsed_seconds": 10.105246305465698,
+    "remaining_at_finalization_seconds": 169.8947536945343,
+    "claim_consumed": true,
+    "no_reactivation": true
+  },
+  "pilot_reference": {
+    "namespace": "m02-b-batch2-v2-pilot",
+    "claim_sha256": "45b9c9ad10f2a351c52f722c1a17936a26b00f058f2d9a046f1a8a560df2ef41",
+    "budget_sha256": "92f633c07b4d1b322c0d54c48cee41e10c67e450985d608029fa92a960f792a8",
+    "finalized_sha256": "d6285d9f9f1f9b5cdbb3564f9e179f66523dd1f549e5d1b1d55d3c3f856155ba",
+    "summary_sha256": "d25ceeb3553c53e69dc1620de7175df5d0279aea8063dad4e1a334095719c892",
+    "result_sha256": "69755bf74917db16fac747e43b0152a5416ba6aeb8f7b911aa09a1843158612a"
+  },
+  "protected_integrity_after": {
+    "evidence": {
+      "files": 25,
+      "sha256": "f2edee88b621b999634793d8e5ba199efb70e1100cecf01261ac21927c92e799"
+    },
+    "v1": {
+      "files": 125,
+      "sha256": "54444bbbebab127c8df3b7becfe4a3666e9f954fd6ffaf529a85649bc64ef0b3"
+    },
+    "backups": {
+      "files": 702,
+      "sha256": "fc7cc8baa768a76ae0ec3e40b8a2782a0ec90d6f2f981e4ca7cd6b2abb77a7bc"
+    }
+  },
+  "protected_integrity_equal_before": true,
+  "shared_lock_released": true,
+  "scratch_removed": true,
+  "full_namespace_unclaimed": true,
+  "tracked_worktree_clean": true,
+  "assessment": "Engineering resource-capacity evidence only; not model selection",
+  "limitations": [
+    "RAM monitoring-only; peak Job commit is not peak resident RAM",
+    "OS helper threads may exceed four; computational pools and affinity limited to four",
+    "Full 12-fit execution requires separate CEO approval and fresh preflight"
+  ],
+  "preflight": {
+    "os": "Windows",
+    "logical_cpus": 16,
+    "available_logical_cpus": 16,
+    "total_ram_bytes": 16873545728,
+    "available_ram_bytes": 5459836928,
+    "memory_load_percent": 67,
+    "cpu_busy_percent": 25,
+    "gpu_visibility": "registry_visible",
+    "gpu_adapters": [
+      "Intel(R) UHD Graphics",
+      "NVIDIA GeForce RTX 5050 Laptop GPU"
+    ],
+    "gpu_used": false,
+    "execution_ready": true,
+    "stop_reasons": [],
+    "ram_enforcement": "monitoring-only",
+    "disk_free_bytes": 48910807040,
+    "checks": {
+      "references": "PASS",
+      "original_pilot": "PASS",
+      "frozen_sources": "PASS",
+      "xgboost": "PASS",
+      "training_dataset": "PASS"
+    },
+    "budget_seconds": 180,
+    "combined_budget_seconds": 1800,
+    "phase": "pilot",
+    "budget": {
+      "state": "unclaimed",
+      "remaining_seconds": 180,
+      "required_seconds": 125
+    }
+  },
+  "protected_integrity_before": {
+    "evidence": {
+      "files": 25,
+      "sha256": "f2edee88b621b999634793d8e5ba199efb70e1100cecf01261ac21927c92e799"
+    },
+    "v1": {
+      "files": 125,
+      "sha256": "54444bbbebab127c8df3b7becfe4a3666e9f954fd6ffaf529a85649bc64ef0b3"
+    },
+    "backups": {
+      "files": 702,
+      "sha256": "fc7cc8baa768a76ae0ec3e40b8a2782a0ec90d6f2f981e4ca7cd6b2abb77a7bc"
+    }
+  },
+  "shared_lock_rejection_verified_before_claim": true,
+  "synthetic_cleanup_preflight": {
+    "timed_out": true,
+    "exit_code": 259,
+    "wall_seconds": 1.5,
+    "timeout_seconds": 1.5,
+    "cpu_thread_limit": 4,
+    "affinity_mask": 15,
+    "allowed_logical_cpus": 4,
+    "peak_job_commit_bytes": 14577664,
+    "memory_enforcement": "monitoring-only",
+    "total_job_processes": 3,
+    "active_processes_after_cleanup": 0,
+    "job_cpu_seconds": 0.21875,
+    "isolation": "Windows Job Object; suspended assignment; kill-on-close; no breakaway"
+  },
+  "configuration": {
+    "budget": {
+      "schema_version": 2,
+      "batch_id": "batch-2",
+      "experiment_configuration": "configs/evaluation/fd001-optimization-v1.json",
+      "pilot_budget_seconds": 180,
+      "full_budget_seconds": 1620,
+      "combined_budget_seconds": 1800,
+      "worker_seconds": 120,
+      "cleanup_seconds": 5,
+      "threads": 4,
+      "pilot_namespace": "m02-b-batch2-v2-pilot",
+      "full_namespace": "m02-b-batch2-v2-full",
+      "full_requires_finalized_pilot_and_explicit_resource_review": true,
+      "legacy_state_policy": "reject_without_migration",
+      "review_time": "between_allocations_before_full_claim"
+    },
+    "xgb": {
+      "n_estimators": 200,
+      "max_depth": 3,
+      "learning_rate": 0.05,
+      "min_child_weight": 5,
+      "subsample": 0.9,
+      "colsample_bytree": 0.9,
+      "reg_lambda": 1,
+      "reg_alpha": 0,
+      "gamma": 0,
+      "max_bin": 256,
+      "tree_method": "hist",
+      "device": "cpu",
+      "random_state": 42,
+      "n_jobs": 4,
+      "objective": "reg:squarederror",
+      "booster": "gbtree",
+      "early_stopping_rounds": null,
+      "eval_metric": "rmse"
+    }
+  }
+}

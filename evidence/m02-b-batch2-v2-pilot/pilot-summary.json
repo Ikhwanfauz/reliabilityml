@@ -1,0 +1,79 @@
+{
+  "phase": "pilot",
+  "use": "engineering_capacity_only_not_model_selection",
+  "case_count": 1,
+  "ranking": null,
+  "batch_id": "batch-2",
+  "pilot_result_sha256": "69755bf74917db16fac747e43b0152a5416ba6aeb8f7b911aa09a1843158612a",
+  "resources_for_operator_review": {
+    "timed_out": false,
+    "exit_code": 0,
+    "wall_seconds": 9.670999999972992,
+    "timeout_seconds": 120,
+    "cpu_thread_limit": 4,
+    "affinity_mask": 15,
+    "allowed_logical_cpus": 4,
+    "peak_job_commit_bytes": 165711872,
+    "memory_enforcement": "monitoring-only",
+    "total_job_processes": 3,
+    "active_processes_after_cleanup": 0,
+    "job_cpu_seconds": 10.8125,
+    "isolation": "Windows Job Object; suspended assignment; kill-on-close; no breakaway"
+  },
+  "full_execution_requires_explicit_resource_review": true,
+  "reproducibility": {
+    "config_sha256": "744cb28d516878a3e3c83b47df1eb5436c2ffe6f488ea50619354e35139573c8",
+    "frozen_checksums_sha256": "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb",
+    "source_sha256": {
+      "src/reliabilityml/ablation_runner.py": "4c7f1a3278899ee2c85c7e119f2f5d9e7560c92cfcebcf28f35a2cdd67002370",
+      "scripts/run_fd001_ablation.py": "3f332838c7e69a4622dd2a531151b790f6543dfbe7f36807a63353a1e9ed7510",
+      "src/reliabilityml/evaluation_supervisor.py": "5405eed98dfaf946ab60479f0e15acf2b22603bbbcdff6033c1e34b427741185"
+    },
+    "runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    },
+    "batch_id": "batch-2",
+    "batch2_config_sha256": "b5321129f48090fc1da3d83e876def55891494f46ba221d299eda2605032d7c7",
+    "batch1_reference": {
+      "checkpoint": "f7714f5c1d077c8394550167bd40f7c40efff0e3",
+      "file_sha256": {
+        "evidence/m02-b-batch1-attempt-2/full-rf33-f1.json": "3248139687888069431411dcb9c50f9105868943aa2152ba3958f53d9a38ba1d",
+        "evidence/m02-b-batch1-attempt-2/full-rf33-f2.json": "f44f3cce7107c20d35512f6858c77f7b8d7595842d932f4b184fbef3b6626e8e",
+        "evidence/m02-b-batch1-attempt-2/full-rf33-f3.json": "7a493566625e352a26484d8ed68a8209f04bcc0102902c3db2b09a5ba6f76636",
+        "evidence/m02-b-batch1-attempt-2/full-rf48-f1.json": "9082de1a70fbbe9a00bd1f219f9e18675cec1abdaddd9811cc6e89c59ade5140",
+        "evidence/m02-b-batch1-attempt-2/full-rf48-f2.json": "621cbaa80ef03ea5bb8ab642d3ccac891af1ef1f1e035d018fd45de54ab2a468",
+        "evidence/m02-b-batch1-attempt-2/full-rf48-f3.json": "81032b485bebbce771fee8a7fa256a1643528a5ac7d0942a21be2ceaf9120fe3",
+        "evidence/m02-b-batch1-attempt-2/full-rf93-f1.json": "658125e2e3066d14b84d322ef8dfb83727ec8cf776e28d3f69bb5dcb41ace4e5",
+        "evidence/m02-b-batch1-attempt-2/full-rf93-f2.json": "dadbcaa33fe65dd17502519746e7ba8e715dbb7f90c18255890136e0b1618434",
+        "evidence/m02-b-batch1-attempt-2/full-rf93-f3.json": "ba33ea458a44f317e048b66df9f6898895ae01e60a16f34815a3d8806c5db867",
+        "evidence/m02-b-batch1-attempt-2/full-ridge33-f1.json": "198d2b3f07b1e03778db08f67001df87925b8d39812cf1017d49e78d5a3d2b8f",
+        "evidence/m02-b-batch1-attempt-2/full-ridge33-f2.json": "e06ec803b3435e7f9ff31322cad19d08f118f107f97fd1b8ab6606af60201050",
+        "evidence/m02-b-batch1-attempt-2/full-ridge33-f3.json": "42eb4ae1acdf68769eab8690cf91dac4f81df9e4be827d7c518a305e4e688ead",
+        "evidence/m02-b-batch1-attempt-2/full-summary.json": "8a92dd758480b353804917b5ac1f5d8f07607a986ad1b84a071ac3014f52116e",
+        "evidence/m02-b-batch1-attempt-2/verification.json": "cad36032ce32a0903865b14420f4d0393f64741209f6e67010a412eaf0fab0af",
+        "evidence/m02-b-batch1-attempt-2.claim.json": "87cc49603a08ca254356817b5136dfa07c1e09f42528a09a56758b5a59de5d5f"
+      }
+    },
+    "xgboost": {
+      "version": "3.2.0",
+      "use_cuda": false,
+      "use_openmp": true,
+      "training_tested": false
+    },
+    "budget_version": 2,
+    "budget_phase": "pilot",
+    "budget_config_sha256": "9760c8e364a0642a150119f9c2116188a9f3ea555025511a35bab52f6accf2f3",
+    "claim_sha256": "45b9c9ad10f2a351c52f722c1a17936a26b00f058f2d9a046f1a8a560df2ef41"
+  },
+  "reserved_seconds": 125,
+  "wall_seconds_remaining": 169.9099917736021,
+  "limitations": [
+    "RAM monitored, not OS-capped",
+    "CPU affinity/pools limited to four; OS helper threads may exceed four",
+    "Historical development exposure; no official-test selection or champion changes",
+    "Pilot scores are not final model-selection evidence"
+  ]
+}

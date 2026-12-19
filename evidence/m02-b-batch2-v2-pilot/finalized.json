@@ -1,0 +1,11 @@
+{
+  "schema_version": 2,
+  "phase": "pilot",
+  "finished": 1797658717.4384775,
+  "binding_sha256": "66c53a9af440f5d3e25e5557f9c93a6663ce8bbf633846e8cc68fb4c956c8758",
+  "budget_sha256": "92f633c07b4d1b322c0d54c48cee41e10c67e450985d608029fa92a960f792a8",
+  "summary_sha256": "d25ceeb3553c53e69dc1620de7175df5d0279aea8063dad4e1a334095719c892",
+  "case_sha256": {
+    "pilot-xgb48-f1": "69755bf74917db16fac747e43b0152a5416ba6aeb8f7b911aa09a1843158612a"
+  }
+}
