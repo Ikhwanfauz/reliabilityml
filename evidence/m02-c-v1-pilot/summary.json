@@ -1,0 +1,55 @@
+{
+  "phase": "pilot",
+  "use": "capacity_only_not_model_selection",
+  "ranking": null,
+  "case_count": 2,
+  "pilot_result_sha256": {
+    "lstm32-f1": "cc8e4d3d59d4a7434596157216e0f1231e80f220ff266cac4576e52723cc65df",
+    "gru32-f1": "d033b71b37d548367359152f1d176d31e495d34cc2433bf79566cffbd5134ab8"
+  },
+  "full_requires_separate_approval_and_resource_review": true,
+  "reproducibility": {
+    "protocol": "fd001-dl-v1",
+    "config_sha256": "4883ed1935d224d844718e5833c490dadc2f26a0d37a274f20275ac15af08285",
+    "source_sha256": {
+      "src/reliabilityml/dl_runner.py": "f5473194eb0059e80c3e31934c2dbad9fd02d1ae47aa2ee20dfcb335af5e2c73",
+      "scripts/run_fd001_dl.py": "14da580a63133fbf6081cfc6afdcd594504ce3c37ecb620356bb39dbb2b98d21",
+      "src/reliabilityml/ablation_runner.py": "4b1a212f310e33b23974e41d535a3af1dd86ca496b7b432e952dd7d00c3cb031",
+      "src/reliabilityml/evaluation_supervisor.py": "5405eed98dfaf946ab60479f0e15acf2b22603bbbcdff6033c1e34b427741185"
+    },
+    "frozen_file_sha256": {
+      "checksums.json": "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb",
+      "dataset.json": "0a95dd534017cdb6603831c25b1329a557840e14d578ba28a871399c46a0853f",
+      "endpoints.json": "b613f8ab3963257e85bc9c175b2465c28f72e6aebf2df2251942cd85e70273ce",
+      "splits.json": "b40d04b4f0daa4ede00d4e6a7fa6aa09f2b7c399bdcffe78a57ab7651b3c24ee"
+    },
+    "dataset_sha256": "963b5e22825b34d8b21c69e1aeb4af3e647050eb672ee8834ba4b5d91d2de0f8",
+    "main_runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    },
+    "tensorflow_runtime": {
+      "tensorflow": "2.21.0",
+      "keras": "3.15.1",
+      "numpy": "2.4.6",
+      "pandas": "3.1.0",
+      "scikit-learn": "1.9.1",
+      "threadpoolctl": "3.7.0",
+      "python": "3.11.17"
+    },
+    "main_interpreter_sha256": "0c81a500d76bd4a9af739d528acd57bde001dc9e666effb3494bbaec30a71004",
+    "tensorflow_interpreter_sha256": "0c81a500d76bd4a9af739d528acd57bde001dc9e666effb3494bbaec30a71004",
+    "phase": "pilot",
+    "claim_sha256": "79d315d4430fc264c76cf4e648e4faab71b025a96e5b10011295cee876e11bd9"
+  },
+  "reserved_seconds": 730,
+  "remaining_at_summary_seconds": 866.2439196109772,
+  "limitations": [
+    "RAM monitoring-only",
+    "Reused CV selection bias; not independent generalization",
+    "No official-test or outer-20 assessment",
+    "CPU affinity/pools limited to four; helper threads can exceed four"
+  ]
+}

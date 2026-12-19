@@ -1,0 +1,249 @@
+{
+  "status": "PASS",
+  "case": "gru32",
+  "fold": 1,
+  "training": {
+    "epochs_ran": 20,
+    "best_epoch": 17,
+    "inner_fit_seconds": 10.39100000000326,
+    "inner_normalization_sha256": "e5552d205458b900569360d52a29884683db1286b1303b779097f43e3fe3248e",
+    "refit_performed": true,
+    "refit_epochs": 17,
+    "inner_preflight": {
+      "os": "Windows",
+      "logical_cpus": 16,
+      "available_logical_cpus": 4,
+      "total_ram_bytes": 16873545728,
+      "available_ram_bytes": 6307942400,
+      "memory_load_percent": 62,
+      "cpu_busy_percent": 11.650485436893199,
+      "gpu_visibility": "registry_visible",
+      "gpu_adapters": [
+        "Intel(R) UHD Graphics",
+        "NVIDIA GeForce RTX 5050 Laptop GPU"
+      ],
+      "gpu_used": false,
+      "execution_ready": true,
+      "stop_reasons": [],
+      "ram_enforcement": "monitoring-only"
+    },
+    "refit_preflight": {
+      "os": "Windows",
+      "logical_cpus": 16,
+      "available_logical_cpus": 4,
+      "total_ram_bytes": 16873545728,
+      "available_ram_bytes": 6160510976,
+      "memory_load_percent": 63,
+      "cpu_busy_percent": 15.841584158415845,
+      "gpu_visibility": "registry_visible",
+      "gpu_adapters": [
+        "Intel(R) UHD Graphics",
+        "NVIDIA GeForce RTX 5050 Laptop GPU"
+      ],
+      "gpu_used": false,
+      "execution_ready": true,
+      "stop_reasons": [],
+      "ram_enforcement": "monitoring-only"
+    },
+    "refit_seconds": 9.875,
+    "refit_normalization_sha256": "90a80f2764b8ecaab83fd3f62eade22be965074cdf6ec040fffd5cd2d7d96bba"
+  },
+  "threadpools": [
+    {
+      "internal_api": "openblas",
+      "num_threads": 4
+    },
+    {
+      "internal_api": "openmp",
+      "num_threads": 4
+    },
+    {
+      "internal_api": "openblas",
+      "num_threads": 4
+    }
+  ],
+  "runtime": {
+    "python": "3.11.17",
+    "tensorflow": "2.21.0",
+    "keras": "3.15.1",
+    "numpy": "2.4.6",
+    "pandas": "3.1.0",
+    "scikit-learn": "1.9.1",
+    "threadpoolctl": "3.7.0"
+  },
+  "worker_seconds": 28.31300000002375,
+  "resources": {
+    "timed_out": false,
+    "exit_code": 0,
+    "wall_seconds": 29.42200000002049,
+    "timeout_seconds": 600,
+    "cpu_thread_limit": 4,
+    "affinity_mask": 15,
+    "allowed_logical_cpus": 4,
+    "peak_job_commit_bytes": 783511552,
+    "memory_enforcement": "monitoring-only",
+    "total_job_processes": 3,
+    "active_processes_after_cleanup": 0,
+    "job_cpu_seconds": 25.21875,
+    "isolation": "Windows Job Object; suspended assignment; kill-on-close; no breakaway"
+  },
+  "raw": {
+    "count": 27,
+    "mae": 18.207205101295756,
+    "rmse": 31.24024802766293,
+    "mean_signed_error": -9.472472367463288,
+    "by_actual_rul": {
+      "0-30": {
+        "count": 5,
+        "mae": 5.552786636352539,
+        "rmse": 8.225371788134822,
+        "mean_signed_error": 1.1159236907958987
+      },
+      "31-100": {
+        "count": 13,
+        "mae": 7.679570711576021,
+        "rmse": 10.753759744353506,
+        "mean_signed_error": 1.4582959688626802
+      },
+      ">100": {
+        "count": 9,
+        "mae": 40.444020589192704,
+        "rmse": 52.18459370013274,
+        "mean_signed_error": -31.143802218967018
+      }
+    }
+  },
+  "zero_clipped": {
+    "count": 27,
+    "mae": 18.207205101295756,
+    "rmse": 31.24024802766293,
+    "mean_signed_error": -9.472472367463288,
+    "by_actual_rul": {
+      "0-30": {
+        "count": 5,
+        "mae": 5.552786636352539,
+        "rmse": 8.225371788134822,
+        "mean_signed_error": 1.1159236907958987
+      },
+      "31-100": {
+        "count": 13,
+        "mae": 7.679570711576021,
+        "rmse": 10.753759744353506,
+        "mean_signed_error": 1.4582959688626802
+      },
+      ">100": {
+        "count": 9,
+        "mae": 40.444020589192704,
+        "rmse": 52.18459370013274,
+        "mean_signed_error": -31.143802218967018
+      }
+    }
+  },
+  "clipping": {
+    "changed_count": 0,
+    "raw_minimum": 6.305545806884766,
+    "maximum_adjustment": 0.0
+  },
+  "training_keys_sha256": "ff35e5a193734adba2c7a8cd8534b3bc9605c6d146fe9d1a43cf59f1591539e2",
+  "endpoint_keys_sha256": "f853800c61edbad07e88bfebea513bfc4d0e8950faf957c28e650c7c43370556",
+  "fit_rows": 9606,
+  "sample_count": 27,
+  "check_engine_ids": [
+    2,
+    6,
+    8,
+    10,
+    14,
+    16,
+    18,
+    23,
+    27,
+    29,
+    31,
+    33,
+    39,
+    44,
+    47,
+    55,
+    58,
+    59,
+    63,
+    64,
+    68,
+    69,
+    71,
+    81,
+    84,
+    85,
+    94
+  ],
+  "inner_membership_sha256": "95580a1f52623454afd8826e6dc80bbf70afd58cadc2425b39f1fab413c0c62c",
+  "inner_training_rows": 7714,
+  "inner_endpoint_keys_sha256": "cef7257719ce013def27b95a797e3919036d7fc94838219bc564dfcfd789314f",
+  "phase": "full",
+  "assessment": "reused_previously_examined_CV_descriptive_not_independent_generalization",
+  "reproducibility": {
+    "protocol": "fd001-dl-v1",
+    "config_sha256": "4883ed1935d224d844718e5833c490dadc2f26a0d37a274f20275ac15af08285",
+    "source_sha256": {
+      "src/reliabilityml/dl_runner.py": "f5473194eb0059e80c3e31934c2dbad9fd02d1ae47aa2ee20dfcb335af5e2c73",
+      "scripts/run_fd001_dl.py": "14da580a63133fbf6081cfc6afdcd594504ce3c37ecb620356bb39dbb2b98d21",
+      "src/reliabilityml/ablation_runner.py": "4b1a212f310e33b23974e41d535a3af1dd86ca496b7b432e952dd7d00c3cb031",
+      "src/reliabilityml/evaluation_supervisor.py": "5405eed98dfaf946ab60479f0e15acf2b22603bbbcdff6033c1e34b427741185"
+    },
+    "frozen_file_sha256": {
+      "checksums.json": "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb",
+      "dataset.json": "0a95dd534017cdb6603831c25b1329a557840e14d578ba28a871399c46a0853f",
+      "endpoints.json": "b613f8ab3963257e85bc9c175b2465c28f72e6aebf2df2251942cd85e70273ce",
+      "splits.json": "b40d04b4f0daa4ede00d4e6a7fa6aa09f2b7c399bdcffe78a57ab7651b3c24ee"
+    },
+    "dataset_sha256": "963b5e22825b34d8b21c69e1aeb4af3e647050eb672ee8834ba4b5d91d2de0f8",
+    "main_runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    },
+    "tensorflow_runtime": {
+      "tensorflow": "2.21.0",
+      "keras": "3.15.1",
+      "numpy": "2.4.6",
+      "pandas": "3.1.0",
+      "scikit-learn": "1.9.1",
+      "threadpoolctl": "3.7.0",
+      "python": "3.11.17"
+    },
+    "main_interpreter_sha256": "0c81a500d76bd4a9af739d528acd57bde001dc9e666effb3494bbaec30a71004",
+    "tensorflow_interpreter_sha256": "0c81a500d76bd4a9af739d528acd57bde001dc9e666effb3494bbaec30a71004",
+    "phase": "full",
+    "pilot_reference": {
+      "finalized_sha256": "237c4d986d8bd8a892f0c7948102eecbda19b1b33cfe435b76c70c9aef516962",
+      "budget_sha256": "574d7965e2150876fa54c86ab9f0824d7c35a14cb2e12cf794c059b60fa90203",
+      "claim_sha256": "79d315d4430fc264c76cf4e648e4faab71b025a96e5b10011295cee876e11bd9",
+      "case_sha256": {
+        "lstm32-f1": "cc8e4d3d59d4a7434596157216e0f1231e80f220ff266cac4576e52723cc65df",
+        "gru32-f1": "d033b71b37d548367359152f1d176d31e495d34cc2433bf79566cffbd5134ab8"
+      }
+    },
+    "claim_sha256": "ffca7c0d4bfc489082b966bbf0884958fd07d81a48390f8fb8f321933f60c08c"
+  },
+  "preflight": {
+    "os": "Windows",
+    "logical_cpus": 16,
+    "available_logical_cpus": 16,
+    "total_ram_bytes": 16873545728,
+    "available_ram_bytes": 6742691840,
+    "memory_load_percent": 60,
+    "cpu_busy_percent": 12.5,
+    "gpu_visibility": "registry_visible",
+    "gpu_adapters": [
+      "Intel(R) UHD Graphics",
+      "NVIDIA GeForce RTX 5050 Laptop GPU"
+    ],
+    "gpu_used": false,
+    "execution_ready": true,
+    "stop_reasons": [],
+    "ram_enforcement": "monitoring-only",
+    "disk_free_bytes": 49171431424
+  }
+}

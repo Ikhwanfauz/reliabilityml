@@ -1,0 +1,290 @@
+{
+  "schema_version": 1,
+  "status": "PASS",
+  "checkpoint": "7cd3a0e60149f1a72a944fdc8f34b5a74d505d7f",
+  "namespace": "m02-c-v1-pilot",
+  "models_completed": 2,
+  "results": [
+    {
+      "case": "lstm32",
+      "fold": 1,
+      "epochs_completed": 5,
+      "best_inner_epoch": 5,
+      "inner_fit_seconds": 3.98499999998603,
+      "total_worker_seconds": 14.922000000020489,
+      "peak_job_commit_bytes": 711856128,
+      "peak_committed_MiB": 678.87890625,
+      "job_cpu_seconds": 11.140625,
+      "threadpools": [
+        {
+          "internal_api": "openblas",
+          "num_threads": 4
+        },
+        {
+          "internal_api": "openmp",
+          "num_threads": 4
+        },
+        {
+          "internal_api": "openblas",
+          "num_threads": 4
+        }
+      ],
+      "runtime": {
+        "python": "3.11.17",
+        "tensorflow": "2.21.0",
+        "keras": "3.15.1",
+        "numpy": "2.4.6",
+        "pandas": "3.1.0",
+        "scikit-learn": "1.9.1",
+        "threadpoolctl": "3.7.0"
+      },
+      "fresh_training_resources": {
+        "os": "Windows",
+        "logical_cpus": 16,
+        "available_logical_cpus": 4,
+        "total_ram_bytes": 16873545728,
+        "available_ram_bytes": 4775325696,
+        "memory_load_percent": 71,
+        "cpu_busy_percent": 6.8627450980392135,
+        "gpu_visibility": "registry_visible",
+        "gpu_adapters": [
+          "Intel(R) UHD Graphics",
+          "NVIDIA GeForce RTX 5050 Laptop GPU"
+        ],
+        "gpu_used": false,
+        "execution_ready": true,
+        "stop_reasons": [],
+        "ram_enforcement": "monitoring-only"
+      },
+      "cpu_limit": 4,
+      "allowed_logical_cpus": 4,
+      "active_processes_after_cleanup": 0,
+      "full_case_projection_seconds": 69.62136608747913,
+      "refit_performed": false
+    },
+    {
+      "case": "gru32",
+      "fold": 1,
+      "epochs_completed": 5,
+      "best_inner_epoch": 5,
+      "inner_fit_seconds": 5.187000000034459,
+      "total_worker_seconds": 16.68700000003446,
+      "peak_job_commit_bytes": 718516224,
+      "peak_committed_MiB": 685.23046875,
+      "job_cpu_seconds": 11.78125,
+      "threadpools": [
+        {
+          "internal_api": "openblas",
+          "num_threads": 4
+        },
+        {
+          "internal_api": "openmp",
+          "num_threads": 4
+        },
+        {
+          "internal_api": "openblas",
+          "num_threads": 4
+        }
+      ],
+      "runtime": {
+        "python": "3.11.17",
+        "tensorflow": "2.21.0",
+        "keras": "3.15.1",
+        "numpy": "2.4.6",
+        "pandas": "3.1.0",
+        "scikit-learn": "1.9.1",
+        "threadpoolctl": "3.7.0"
+      },
+      "fresh_training_resources": {
+        "os": "Windows",
+        "logical_cpus": 16,
+        "available_logical_cpus": 4,
+        "total_ram_bytes": 16873545728,
+        "available_ram_bytes": 4582895616,
+        "memory_load_percent": 72,
+        "cpu_busy_percent": 16.831683168316836,
+        "gpu_visibility": "registry_visible",
+        "gpu_adapters": [
+          "Intel(R) UHD Graphics",
+          "NVIDIA GeForce RTX 5050 Laptop GPU"
+        ],
+        "gpu_used": false,
+        "execution_ready": true,
+        "stop_reasons": [],
+        "ram_enforcement": "monitoring-only"
+      },
+      "cpu_limit": 4,
+      "allowed_logical_cpus": 4,
+      "active_processes_after_cleanup": 0,
+      "full_case_projection_seconds": 86.37724137977456,
+      "refit_performed": false
+    }
+  ],
+  "budget": {
+    "limit_seconds": 900,
+    "reserved_seconds": 730,
+    "elapsed_to_finalization_seconds": 33.76293873786926,
+    "remaining_at_finalization_seconds": 866.2370612621307,
+    "worker_deadline_seconds": 360,
+    "cleanup_seconds": 5,
+    "pilot_claim_consumed": true,
+    "no_reactivation": true
+  },
+  "full_projection": {
+    "neural_case_seconds": {
+      "lstm32": 69.62136608747913,
+      "gru32": 86.37724137977456
+    },
+    "full_reservation_seconds": 4005,
+    "full_limit_seconds": 4500,
+    "projected_seconds_including_rf_reservations": 842.9958224017611,
+    "capacity_projection_passed": true,
+    "full_namespace_unused": true
+  },
+  "integrity_after": {
+    "prior_evidence": {
+      "files": 48,
+      "sha256": "3cdda1d289b1256060deed950444f96d6c36f0199f567eda9fab1101a11afaa6"
+    },
+    "v1": {
+      "files": 125,
+      "sha256": "54444bbbebab127c8df3b7becfe4a3666e9f954fd6ffaf529a85649bc64ef0b3"
+    },
+    "backups": {
+      "files": 702,
+      "sha256": "fc7cc8baa768a76ae0ec3e40b8a2782a0ec90d6f2f981e4ca7cd6b2abb77a7bc"
+    }
+  },
+  "integrity_equal_before": true,
+  "shared_lock_released": true,
+  "scratch_removed": true,
+  "tracked_worktree_clean": true,
+  "pilot_reference": {
+    "finalized_sha256": "237c4d986d8bd8a892f0c7948102eecbda19b1b33cfe435b76c70c9aef516962",
+    "budget_sha256": "574d7965e2150876fa54c86ab9f0824d7c35a14cb2e12cf794c059b60fa90203",
+    "claim_sha256": "79d315d4430fc264c76cf4e648e4faab71b025a96e5b10011295cee876e11bd9",
+    "case_sha256": {
+      "lstm32-f1": "cc8e4d3d59d4a7434596157216e0f1231e80f220ff266cac4576e52723cc65df",
+      "gru32-f1": "d033b71b37d548367359152f1d176d31e495d34cc2433bf79566cffbd5134ab8"
+    }
+  },
+  "summary_sha256": "847762c6a5804cd54384e248f657d2af0d893a44f1878e879365a4144af1bb39",
+  "source_and_runtime_binding": {
+    "protocol": "fd001-dl-v1",
+    "config_sha256": "4883ed1935d224d844718e5833c490dadc2f26a0d37a274f20275ac15af08285",
+    "source_sha256": {
+      "src/reliabilityml/dl_runner.py": "f5473194eb0059e80c3e31934c2dbad9fd02d1ae47aa2ee20dfcb335af5e2c73",
+      "scripts/run_fd001_dl.py": "14da580a63133fbf6081cfc6afdcd594504ce3c37ecb620356bb39dbb2b98d21",
+      "src/reliabilityml/ablation_runner.py": "4b1a212f310e33b23974e41d535a3af1dd86ca496b7b432e952dd7d00c3cb031",
+      "src/reliabilityml/evaluation_supervisor.py": "5405eed98dfaf946ab60479f0e15acf2b22603bbbcdff6033c1e34b427741185"
+    },
+    "frozen_file_sha256": {
+      "checksums.json": "b70ac0193be71a6ee00052787c38d8e01a4bc5ef8f0c7598ecc4a07849f2beeb",
+      "dataset.json": "0a95dd534017cdb6603831c25b1329a557840e14d578ba28a871399c46a0853f",
+      "endpoints.json": "b613f8ab3963257e85bc9c175b2465c28f72e6aebf2df2251942cd85e70273ce",
+      "splits.json": "b40d04b4f0daa4ede00d4e6a7fa6aa09f2b7c399bdcffe78a57ab7651b3c24ee"
+    },
+    "dataset_sha256": "963b5e22825b34d8b21c69e1aeb4af3e647050eb672ee8834ba4b5d91d2de0f8",
+    "main_runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    },
+    "tensorflow_runtime": {
+      "tensorflow": "2.21.0",
+      "keras": "3.15.1",
+      "numpy": "2.4.6",
+      "pandas": "3.1.0",
+      "scikit-learn": "1.9.1",
+      "threadpoolctl": "3.7.0",
+      "python": "3.11.17"
+    },
+    "main_interpreter_sha256": "0c81a500d76bd4a9af739d528acd57bde001dc9e666effb3494bbaec30a71004",
+    "tensorflow_interpreter_sha256": "0c81a500d76bd4a9af739d528acd57bde001dc9e666effb3494bbaec30a71004"
+  },
+  "assessment": "Engineering capacity evidence only, no outer scoring or model selection",
+  "recommendation": "GO to consider separately approved full experiment after fresh preflight; no full authorization implied",
+  "limitations": [
+    "RAM monitoring-only; Job peak commit is not resident RAM",
+    "Full runtime estimates are extrapolations, not guarantees",
+    "CPU affinity/pools limited to four; helper threads can exceed four",
+    "No outer-endpoint pilot predictions or metrics; no official-test/outer-20 use"
+  ],
+  "preflight": {
+    "os": "Windows",
+    "logical_cpus": 16,
+    "available_logical_cpus": 16,
+    "total_ram_bytes": 16873545728,
+    "available_ram_bytes": 5418520576,
+    "memory_load_percent": 67,
+    "cpu_busy_percent": 11.494252873563216,
+    "gpu_visibility": "registry_visible",
+    "gpu_adapters": [
+      "Intel(R) UHD Graphics",
+      "NVIDIA GeForce RTX 5050 Laptop GPU"
+    ],
+    "gpu_used": false,
+    "execution_ready": true,
+    "stop_reasons": [],
+    "ram_enforcement": "monitoring-only",
+    "disk_free_bytes": 49191440384,
+    "phase": "pilot",
+    "remaining_seconds": 900,
+    "required_seconds": 730,
+    "training_executed": false
+  },
+  "protected_integrity_before": {
+    "evidence": {
+      "files": 48,
+      "sha256": "3cdda1d289b1256060deed950444f96d6c36f0199f567eda9fab1101a11afaa6"
+    },
+    "v1": {
+      "files": 125,
+      "sha256": "54444bbbebab127c8df3b7becfe4a3666e9f954fd6ffaf529a85649bc64ef0b3"
+    },
+    "backups": {
+      "files": 702,
+      "sha256": "fc7cc8baa768a76ae0ec3e40b8a2782a0ec90d6f2f981e4ca7cd6b2abb77a7bc"
+    }
+  },
+  "native_cpu_import_preflight": {
+    "tensorflow": "2.21.0",
+    "cpu_build": true,
+    "visible_gpu_count": 0,
+    "floatx": "float32",
+    "model_created": false,
+    "training_executed": false
+  },
+  "native_import_resources": {
+    "timed_out": false,
+    "exit_code": 0,
+    "wall_seconds": 13.15600000001723,
+    "timeout_seconds": 45,
+    "cpu_thread_limit": 4,
+    "affinity_mask": 15,
+    "allowed_logical_cpus": 4,
+    "peak_job_commit_bytes": 562528256,
+    "memory_enforcement": "monitoring-only",
+    "total_job_processes": 3,
+    "active_processes_after_cleanup": 0,
+    "job_cpu_seconds": 7.640625,
+    "isolation": "Windows Job Object; suspended assignment; kill-on-close; no breakaway"
+  },
+  "shared_lock_rejection_verified_before_claim": true,
+  "synthetic_cleanup_preflight": {
+    "timed_out": true,
+    "exit_code": 259,
+    "wall_seconds": 1.5,
+    "timeout_seconds": 1.5,
+    "cpu_thread_limit": 4,
+    "affinity_mask": 15,
+    "allowed_logical_cpus": 4,
+    "peak_job_commit_bytes": 14671872,
+    "memory_enforcement": "monitoring-only",
+    "total_job_processes": 3,
+    "active_processes_after_cleanup": 0,
+    "job_cpu_seconds": 0.109375,
+    "isolation": "Windows Job Object; suspended assignment; kill-on-close; no breakaway"
+  }
+}
