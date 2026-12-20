@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import platform
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +37,45 @@ SOURCE_FILES = (
     "src/reliabilityml/evaluation_metrics.py",
 )
 FROZEN_DIR = ROOT / "configs/evaluation/fd003-v1"
+MAX_ERROR_MESSAGE_CHARS = 240
+MAX_WORKER_DIAGNOSTIC_BYTES = 8192
+MAX_PROBE_RESULT_BYTES = 16384
+PROBE_TIMEOUT_SECONDS = 60
+WORKER_FAILURE_STAGES = frozenset({
+    "worker_startup", "transfer_validation", "runtime_validation",
+    "cpu_affinity", "tensorflow_import", "resource_check", "training",
+    "result_validation",
+})
+COORDINATOR_FAILURE_STAGES = frozenset({
+    "protocol_load", "fold_preparation", "worker_execution",
+    "result_recording", "source_verification", "case_setup", "budget_check",
+    "transfer_write", "supervisor_launch", "supervisor_controls",
+    "worker_result_validation", "prediction_validation", "scratch_cleanup",
+})
+PROBE_CHILD_STAGES = frozenset({
+    "probe_environment", "tensorflow_import", "gpu_isolation",
+    "post_import_resources", "probe_result",
+})
+PROBE_FAILURE_STAGES = PROBE_CHILD_STAGES | {"probe_setup", "probe_controls", "probe_cleanup"}
+FAILURE_STAGES = WORKER_FAILURE_STAGES | COORDINATOR_FAILURE_STAGES | PROBE_FAILURE_STAGES
+SUPERVISOR_FIELDS = (
+    "exit_code", "timed_out", "wall_seconds", "timeout_seconds",
+    "peak_job_commit_bytes", "allowed_logical_cpus", "cpu_thread_limit",
+    "affinity_mask", "total_job_processes", "active_processes_after_cleanup",
+    "job_cpu_seconds", "memory_enforcement",
+)
+POST_IMPORT_FIELDS = frozenset({
+    "available_ram_bytes", "memory_load_percent", "cpu_busy_percent",
+    "available_logical_cpus", "disk_free_bytes", "stop_reasons", "report_ready",
+})
+PROBE_RESULT_FIELDS = frozenset({
+    "schema_version", "status", "cpu_build", "visible_gpu_count",
+    "tensorflow_runtime", "post_import", "failure",
+})
+FAILURE_DIAGNOSTIC_FIELDS = frozenset({
+    "schema_version", "stage", "stage_source", "error_type", "message",
+    "message_truncated", "worker_diagnostic", "coordinator", "supervisor",
+})
 
 
 def load_config():
@@ -62,6 +102,510 @@ def matrix(phase):
 
 def case_key(case, fold):
     return f"{case}-f{fold}"
+
+
+def _sanitize_text(value, limit=MAX_ERROR_MESSAGE_CHARS):
+    try:
+        text = str(value)
+    except Exception:
+        text = ""
+    text = "".join(character if character.isprintable() and character not in "\r\n\t" else " " for character in text)
+    text = re.sub(r"(?i)\bBearer\s+[^\s,;]+", "<redacted>", text)
+    sensitive = r"[A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|authorization|credential)[A-Za-z0-9_.-]*"
+    text = re.sub(
+        rf"(?i)([\"']?{sensitive}[\"']?\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)",
+        r"\1<redacted>", text,
+    )
+    text = re.sub(
+        r"\b((?:[A-Z][A-Z0-9_]{2,})|(?:[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+))\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s,;]+)",
+        r"\1=<redacted>", text,
+    )
+    text = re.sub(
+        r'''(?i)(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\)[^\r\n"'<>|;,:()\[\]]*''',
+        "<path>", text,
+    )
+    text = re.sub(
+        r'''(?<![A-Za-z0-9])/[^\r\n"'<>|;,:()\[\]]+''',
+        "<path>", text,
+    )
+    text = re.sub(r"\s+", " ", text).strip()
+    truncated = len(text) > limit
+    if truncated:
+        text = text[:max(0, limit - 3)].rstrip() + "..."
+    return text, truncated
+
+
+def _error_type_name(error_or_name):
+    name = error_or_name if isinstance(error_or_name, str) else type(error_or_name).__name__
+    return name if isinstance(name, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", name) else "Exception"
+
+
+def _safe_resource_value(value):
+    if isinstance(value, bool):
+        return value
+    if type(value) is int:
+        return value
+    if type(value) is float:
+        return value if math.isfinite(value) else None
+    if isinstance(value, str):
+        text, _ = _sanitize_text(value, 120)
+        return text or None
+    return None
+
+
+def _supervisor_summary(resources):
+    if not isinstance(resources, dict):
+        return None
+    return {name: _safe_resource_value(resources.get(name)) for name in SUPERVISOR_FIELDS}
+
+
+def _record_worker_failure(scratch, stage, error):
+    try:
+        message, truncated = _sanitize_text(error, MAX_ERROR_MESSAGE_CHARS)
+        value = {
+            "schema_version": 1,
+            "status": "ERROR",
+            "stage": stage if stage in WORKER_FAILURE_STAGES else "worker_startup",
+            "error_type": _error_type_name(error),
+            "message": message,
+            "message_truncated": truncated,
+        }
+        legacy.atomic_json(Path(scratch) / "worker-error.json", value)
+    except Exception:
+        pass
+
+
+def _read_worker_failure(scratch):
+    if scratch is None:
+        return {"recorded": False, "status": "not_applicable"}
+    path = Path(scratch) / "worker-error.json"
+    try:
+        if path.is_symlink():
+            return {"recorded": False, "status": "invalid"}
+        if not path.exists():
+            return {"recorded": False, "status": "missing"}
+        if not path.is_file() or path.stat().st_size > MAX_WORKER_DIAGNOSTIC_BYTES:
+            return {"recorded": False, "status": "invalid"}
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            not isinstance(data, dict)
+            or set(data) != {
+                "schema_version", "status", "stage", "error_type", "message", "message_truncated",
+            }
+            or type(data["schema_version"]) is not int or data["schema_version"] != 1
+            or data["status"] != "ERROR"
+            or data["stage"] not in WORKER_FAILURE_STAGES
+            or not isinstance(data["error_type"], str)
+            or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", data["error_type"])
+            or not isinstance(data["message"], str)
+            or len(data["message"]) > MAX_ERROR_MESSAGE_CHARS
+            or type(data["message_truncated"]) is not bool
+        ):
+            return {"recorded": False, "status": "invalid"}
+        message, truncated = _sanitize_text(data["message"], MAX_ERROR_MESSAGE_CHARS)
+        return {
+            "recorded": True, "status": "recorded", "stage": data["stage"],
+            "error_type": data["error_type"], "message": message,
+            "message_truncated": data["message_truncated"] or truncated,
+        }
+    except (OSError, ValueError, TypeError):
+        return {"recorded": False, "status": "invalid"}
+
+
+def _build_failure_diagnostics(error, stage, *, resources=None, scratch=None):
+    coordinator_stage = stage if stage in COORDINATOR_FAILURE_STAGES else "case_setup"
+    coordinator_message, coordinator_truncated = _sanitize_text(error, MAX_ERROR_MESSAGE_CHARS)
+    coordinator = {
+        "stage": coordinator_stage,
+        "error_type": _error_type_name(error),
+        "message": coordinator_message,
+        "message_truncated": coordinator_truncated,
+    }
+    worker = _read_worker_failure(scratch)
+    if worker.get("recorded"):
+        selected_stage = worker["stage"]
+        stage_source = "worker"
+        error_type = worker["error_type"]
+        message = worker["message"]
+        message_truncated = worker["message_truncated"]
+    else:
+        selected_stage = coordinator_stage
+        stage_source = "coordinator"
+        error_type = coordinator["error_type"]
+        message = coordinator["message"]
+        message_truncated = coordinator["message_truncated"]
+    return {
+        "schema_version": 1,
+        "stage": selected_stage,
+        "stage_source": stage_source,
+        "error_type": error_type,
+        "message": message,
+        "message_truncated": bool(message_truncated),
+        "worker_diagnostic": worker.get("status", "invalid"),
+        "coordinator": coordinator,
+        "supervisor": _supervisor_summary(resources),
+    }
+
+
+def _attach_failure_diagnostics(error, diagnostics):
+    try:
+        setattr(error, "fd003_failure_diagnostics", diagnostics)
+    except Exception:
+        pass
+
+
+def _failure_diagnostics_for_error(error, stage):
+    attached = getattr(error, "fd003_failure_diagnostics", None)
+    if isinstance(attached, dict) and set(attached) == FAILURE_DIAGNOSTIC_FIELDS:
+        return attached
+    return _build_failure_diagnostics(error, stage)
+
+
+def _is_finite_number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def _probe_reading_reasons(post_import, config):
+    if not isinstance(post_import, dict) or set(post_import) != POST_IMPORT_FIELDS:
+        return ["probe_post_import_invalid_readings"]
+    reasons = []
+    ram = post_import["available_ram_bytes"]
+    if not _is_finite_number(ram) or ram < 0:
+        reasons.append("probe_post_import_invalid_readings")
+    elif ram < config["minimum_available_ram_bytes"]:
+        reasons.append("probe_post_import_low_available_ram")
+    load = post_import["memory_load_percent"]
+    if not _is_finite_number(load) or not 0 <= load <= 100:
+        reasons.append("probe_post_import_invalid_readings")
+    elif load >= config["maximum_memory_load_percent"]:
+        reasons.append("probe_post_import_memory_pressure")
+    cpu = post_import["cpu_busy_percent"]
+    if not _is_finite_number(cpu) or not 0 <= cpu <= 100 or cpu >= config["maximum_cpu_busy_percent"]:
+        reasons.append("probe_post_import_cpu_pressure_or_unknown")
+    cpus = post_import["available_logical_cpus"]
+    if type(cpus) is not int or cpus <= 0:
+        reasons.append("probe_post_import_no_available_cpu")
+    disk = post_import["disk_free_bytes"]
+    if not _is_finite_number(disk) or disk < 0:
+        reasons.append("probe_post_import_invalid_readings")
+    elif disk < config["minimum_disk_free_bytes"]:
+        reasons.append("probe_post_import_insufficient_disk")
+    stop = post_import["stop_reasons"]
+    if not isinstance(stop, list) or len(stop) > 8 or any(not isinstance(item, str) for item in stop):
+        reasons.append("probe_post_import_invalid_readings")
+    elif stop or post_import["report_ready"] is not True:
+        reasons.append("probe_post_import_preflight_blocked")
+    return list(dict.fromkeys(reasons))
+
+
+def _normalize_failure_object(value, allowed_stages):
+    if not isinstance(value, dict) or set(value) != {"stage", "error_type", "message", "message_truncated"}:
+        return None
+    if (
+        value["stage"] not in allowed_stages
+        or not isinstance(value["error_type"], str)
+        or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,79}", value["error_type"])
+        or not isinstance(value["message"], str)
+        or len(value["message"]) > MAX_ERROR_MESSAGE_CHARS
+        or type(value["message_truncated"]) is not bool
+    ):
+        return None
+    message, truncated = _sanitize_text(value["message"], MAX_ERROR_MESSAGE_CHARS)
+    return {
+        "stage": value["stage"],
+        "error_type": value["error_type"],
+        "message": message,
+        "message_truncated": value["message_truncated"] or truncated,
+    }
+
+
+def _normalize_post_import(value):
+    if not isinstance(value, dict) or set(value) != POST_IMPORT_FIELDS:
+        return None
+    stop = value["stop_reasons"]
+    if not isinstance(stop, list) or len(stop) > 8 or any(not isinstance(item, str) or len(item) > 80 for item in stop):
+        return None
+    normalized = {}
+    for name, lower, upper in (
+        ("available_ram_bytes", 0, None),
+        ("memory_load_percent", 0, 100),
+        ("cpu_busy_percent", 0, 100),
+        ("disk_free_bytes", 0, None),
+    ):
+        item = value[name]
+        if item is not None and (
+            not _is_finite_number(item)
+            or item < lower or (upper is not None and item > upper)
+        ):
+            return None
+        normalized[name] = item
+    cpus = value["available_logical_cpus"]
+    if cpus is not None and (type(cpus) is not int or cpus < 0):
+        return None
+    normalized["available_logical_cpus"] = cpus
+    if type(value["report_ready"]) is not bool:
+        return None
+    normalized["report_ready"] = value["report_ready"]
+    normalized["stop_reasons"] = [_sanitize_text(item, 80)[0] for item in stop]
+    return normalized
+
+
+def _read_probe_result(scratch, config):
+    if scratch is None:
+        return None, "missing"
+    path = Path(scratch) / "probe-result.json"
+    try:
+        if path.is_symlink():
+            return None, "invalid"
+        if not path.exists():
+            return None, "missing"
+        if not path.is_file() or path.stat().st_size > MAX_PROBE_RESULT_BYTES:
+            return None, "invalid"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            not isinstance(data, dict)
+            or set(data) != PROBE_RESULT_FIELDS
+            or type(data["schema_version"]) is not int or data["schema_version"] != 1
+            or data["status"] not in ("PASS", "FAIL")
+        ):
+            return None, "invalid"
+        if not (data["cpu_build"] is None or isinstance(data["cpu_build"], bool)):
+            return None, "invalid"
+        if not (data["visible_gpu_count"] is None or type(data["visible_gpu_count"]) is int):
+            return None, "invalid"
+        if not (data["tensorflow_runtime"] is None or isinstance(data["tensorflow_runtime"], dict)):
+            return None, "invalid"
+        post_import = data["post_import"]
+        if post_import is not None:
+            post_import = _normalize_post_import(post_import)
+            if post_import is None:
+                return None, "invalid"
+        if data["status"] == "FAIL":
+            failure = _normalize_failure_object(data["failure"], PROBE_CHILD_STAGES)
+            if failure is None:
+                return None, "invalid"
+            return {"status": "FAIL", "failure": failure, "post_import": post_import}, "recorded"
+        if (
+            data["failure"] is not None
+            or data["cpu_build"] is not True
+            or type(data["visible_gpu_count"]) is not int or data["visible_gpu_count"] != 0
+            or data["tensorflow_runtime"] != config["tensorflow_runtime"]
+            or post_import is None
+        ):
+            return None, "invalid"
+        return {"status": "PASS", "failure": None, "post_import": post_import}, "recorded"
+    except (OSError, ValueError, TypeError, KeyError):
+        return None, "invalid"
+
+
+def startup_probe_child(output, *, tf_module=None, preflight_func=None):
+    """Bounded child: import/configure CPU TensorFlow then recheck resources."""
+    output = Path(output)
+    stage = "probe_environment"
+    post_import_value = None
+    try:
+        config = load_config()
+        stage = "tensorflow_import"
+        if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
+            raise RuntimeError("GPU must be disabled before TensorFlow import")
+        if tf_module is None:
+            import tensorflow as tf_module
+        tf = tf_module
+        stage = "gpu_isolation"
+        if tf.sysconfig.get_build_info().get("is_cuda_build") is not False:
+            raise RuntimeError("CPU-only TensorFlow build required")
+        tf.config.set_visible_devices([], "GPU")
+        tf.config.threading.set_intra_op_parallelism_threads(4)
+        tf.config.threading.set_inter_op_parallelism_threads(1)
+        tf.config.experimental.enable_op_determinism()
+        if tf.config.get_visible_devices("GPU"):
+            raise RuntimeError("Unexpected GPU visibility")
+        stage = "post_import_resources"
+        report = legacy.preflight(config) if preflight_func is None else preflight_func(config)
+        if not isinstance(report, dict):
+            raise RuntimeError("Invalid post-import hardware report")
+        disk_free = shutil.disk_usage(ROOT).free
+        reasons_raw = report.get("stop_reasons", [])
+        if not isinstance(reasons_raw, list):
+            reasons_raw = ["invalid_hardware_report"]
+        stop_reasons = []
+        for item in reasons_raw[:8]:
+            text, _ = _sanitize_text(item, 80)
+            if text:
+                stop_reasons.append(text)
+        post_import_value = {
+            "available_ram_bytes": report.get("available_ram_bytes") if _is_finite_number(report.get("available_ram_bytes")) else None,
+            "memory_load_percent": report.get("memory_load_percent") if _is_finite_number(report.get("memory_load_percent")) else None,
+            "cpu_busy_percent": report.get("cpu_busy_percent") if _is_finite_number(report.get("cpu_busy_percent")) else None,
+            "available_logical_cpus": report.get("available_logical_cpus") if type(report.get("available_logical_cpus")) is int else None,
+            "disk_free_bytes": disk_free if _is_finite_number(disk_free) else None,
+            "stop_reasons": stop_reasons,
+            "report_ready": report.get("execution_ready") is True,
+        }
+        reasons = _probe_reading_reasons(post_import_value, config)
+        if reasons or report.get("execution_ready") is not True:
+            raise RuntimeError("Post-import resource gate blocked: " + (", ".join(reasons) or "preflight not ready"))
+        stage = "probe_result"
+        payload = {
+            "schema_version": 1,
+            "status": "PASS",
+            "cpu_build": True,
+            "visible_gpu_count": len(tf.config.get_visible_devices("GPU")),
+            "tensorflow_runtime": runtime("tensorflow"),
+            "post_import": post_import_value,
+            "failure": None,
+        }
+        legacy.atomic_json(output, payload)
+        return 0
+    except Exception as error:
+        message, truncated = _sanitize_text(error, MAX_ERROR_MESSAGE_CHARS)
+        payload = {
+            "schema_version": 1,
+            "status": "FAIL",
+            "cpu_build": None,
+            "visible_gpu_count": None,
+            "tensorflow_runtime": None,
+            "post_import": post_import_value,
+            "failure": {
+                "stage": stage if stage in PROBE_CHILD_STAGES else "probe_environment",
+                "error_type": _error_type_name(error),
+                "message": message,
+                "message_truncated": truncated,
+            },
+        }
+        try:
+            legacy.atomic_json(output, payload)
+        except Exception:
+            pass
+        return 1
+
+
+def startup_probe(interpreter):
+    """Supervised pre-claim TensorFlow CPU startup/isolation and RAM recheck."""
+    probe = {
+        "executed": True,
+        "status": "FAIL",
+        "execution_ready": False,
+        "stop_reasons": [],
+        "timeout_seconds": PROBE_TIMEOUT_SECONDS,
+        "resources": None,
+        "post_import": None,
+        "failure": None,
+    }
+    scratch_manager = None
+    cleanup_error = None
+    deadline = time.monotonic() + PROBE_TIMEOUT_SECONDS + 5
+    stage = "probe_setup"
+    try:
+        config = load_config()
+        from reliabilityml.evaluation_supervisor import bounded_environment, supervise
+
+        scratch_manager = tempfile.TemporaryDirectory(prefix="fd003-probe-")
+        scratch = Path(scratch_manager.name)
+        result_path = scratch / "probe-result.json"
+        environment = bounded_environment(ROOT, scratch, threads=4)
+        environment.update(
+            CUDA_VISIBLE_DEVICES="-1", HIP_VISIBLE_DEVICES="-1", ROCR_VISIBLE_DEVICES="-1",
+            TF_NUM_INTRAOP_THREADS="4", TF_NUM_INTEROP_THREADS="1", TF_DETERMINISTIC_OPS="1",
+            TF_CPP_MIN_LOG_LEVEL="2", PYTHONHASHSEED="42",
+        )
+        code = (
+            "import sys; from reliabilityml.fd003_runner import startup_probe_child; "
+            "raise SystemExit(startup_probe_child(sys.argv[1]))"
+        )
+        command = [str(interpreter), "-B", "-c", code, str(result_path)]
+        stage = "probe_controls"
+        resources = supervise(
+            command, cwd=scratch, environment=environment,
+            timeout=PROBE_TIMEOUT_SECONDS, threads=4,
+        )
+        probe["resources"] = _supervisor_summary(resources)
+        stage = "probe_result"
+        result, state = _read_probe_result(scratch, config)
+        reading_reasons = []
+        if state != "recorded":
+            probe["stop_reasons"].append("tensorflow_startup_probe_diagnostics_" + state)
+        elif result["status"] == "PASS":
+            probe["post_import"] = result["post_import"]
+            reading_reasons = _probe_reading_reasons(result["post_import"], config)
+            probe["stop_reasons"].extend(reading_reasons)
+        else:
+            probe["failure"] = result["failure"]
+            probe["post_import"] = result["post_import"]
+            probe["stop_reasons"].append("tensorflow_startup_probe_failed")
+        try:
+            controls(resources, PROBE_TIMEOUT_SECONDS)
+        except Exception as error:
+            if isinstance(resources, dict) and resources.get("timed_out") is True:
+                probe["stop_reasons"].append("tensorflow_startup_probe_timeout")
+            elif isinstance(resources, dict) and resources.get("exit_code") not in (0, None):
+                probe["stop_reasons"].append("tensorflow_startup_probe_exit_code")
+            elif isinstance(resources, dict) and resources.get("active_processes_after_cleanup") not in (0, None):
+                probe["stop_reasons"].append("tensorflow_startup_probe_descendants_active")
+            else:
+                probe["stop_reasons"].append("tensorflow_startup_probe_controls_failed")
+            if probe["failure"] is None:
+                probe["failure"] = {
+                    "stage": "probe_controls",
+                    "error_type": _error_type_name(error),
+                    "message": "Supervised startup probe deadline/resource/cleanup check failed",
+                    "message_truncated": False,
+                }
+        if probe["failure"] is None and state != "recorded":
+            probe["failure"] = {
+                "stage": "probe_result",
+                "error_type": "RuntimeError",
+                "message": (
+                    "Startup probe result missing" if state == "missing"
+                    else "Startup probe result invalid"
+                ),
+                "message_truncated": False,
+            }
+        if probe["failure"] is None and reading_reasons:
+            probe["failure"] = {
+                "stage": "post_import_resources",
+                "error_type": "RuntimeError",
+                "message": "Post-import probe safeguards not met: " + ", ".join(reading_reasons),
+                "message_truncated": False,
+            }
+    except Exception as error:
+        message, truncated = _sanitize_text(error, MAX_ERROR_MESSAGE_CHARS)
+        probe["failure"] = {
+            "stage": stage if stage in PROBE_FAILURE_STAGES else "probe_setup",
+            "error_type": _error_type_name(error),
+            "message": message,
+            "message_truncated": truncated,
+        }
+        probe["stop_reasons"].append("tensorflow_startup_probe_failed")
+    finally:
+        if scratch_manager is not None:
+            deadline = min(deadline, time.monotonic() + 5)
+            while True:
+                try:
+                    scratch_manager.cleanup()
+                    break
+                except PermissionError as error:
+                    if time.monotonic() >= deadline:
+                        cleanup_error = error
+                        break
+                    time.sleep(min(.02, max(0, deadline - time.monotonic())))
+                except Exception as error:
+                    cleanup_error = error
+                    break
+    if cleanup_error is not None:
+        probe["stop_reasons"].append("tensorflow_startup_probe_cleanup_failed")
+        if probe["failure"] is None:
+            message, truncated = _sanitize_text(cleanup_error, MAX_ERROR_MESSAGE_CHARS)
+            probe["failure"] = {
+                "stage": "probe_cleanup",
+                "error_type": _error_type_name(cleanup_error),
+                "message": message or "Scratch cleanup could not be verified",
+                "message_truncated": truncated,
+            }
+    probe["stop_reasons"] = list(dict.fromkeys(probe["stop_reasons"]))
+    probe["execution_ready"] = not probe["stop_reasons"]
+    probe["status"] = "PASS" if probe["execution_ready"] else "FAIL"
+    return probe
 
 
 class DLBudget(legacy.BatchBudget):
@@ -327,11 +871,21 @@ def run_case_worker(arrays, identity, base, binding, case, fold, out, budget, in
     cap = budget._allowed_cases()[key]
     timeout = min(cap, budget.wall_remaining() - 5)
     if timeout <= 0:
-        raise RuntimeError("Phase budget exhausted before worker")
-    scratch_manager = tempfile.TemporaryDirectory(prefix="scratch-", dir=out)
+        error = RuntimeError("Phase budget exhausted before worker")
+        _attach_failure_diagnostics(
+            error,
+            _build_failure_diagnostics(error, "budget_check"),
+        )
+        raise error
+    scratch_manager = None
+    scratch = None
+    resources = None
+    stage = "case_setup"
     deadline = time.monotonic() + timeout + 5
     try:
+        scratch_manager = tempfile.TemporaryDirectory(prefix="scratch-", dir=out)
         scratch = Path(scratch_manager.name)
+        stage = "transfer_write"
         digest = write_transfer(scratch, selected_arrays(arrays, case, phase), binding, case, fold, identity)
         budget.data["cases"][key]["transfer_sha256"] = digest
         budget.checkpoint()
@@ -349,12 +903,16 @@ def run_case_worker(arrays, identity, base, binding, case, fold, out, budget, in
             str(sys.executable if case == CASES[2] else interpreter), "-B", "-m",
             "reliabilityml.fd003_runner", "--worker", "--execute-authorized",
         ]
+        stage = "budget_check"
         timeout = min(cap, budget.wall_remaining() - 5)
         if timeout <= 0:
             raise RuntimeError("Phase exhausted during transfer")
         deadline = time.monotonic() + timeout + 5
+        stage = "supervisor_launch"
         resources = supervise(command, cwd=scratch, environment=env, timeout=timeout, threads=4)
+        stage = "supervisor_controls"
         controls(resources, cap)
+        stage = "worker_result_validation"
         p = scratch / "worker.json"
         if p.is_symlink() or p.stat().st_size > 65536:
             raise ValueError("Unsafe worker result")
@@ -372,6 +930,7 @@ def run_case_worker(arrays, identity, base, binding, case, fold, out, budget, in
             raise ValueError("Worker result identity mismatch")
         predictions = None
         if phase == "full":
+            stage = "prediction_validation"
             p = scratch / "predictions.npy"
             if p.is_symlink() or p.stat().st_size > 4096 or legacy.byte_hash(p) != result["predictions_sha256"]:
                 raise ValueError("Prediction transfer mismatch")
@@ -390,16 +949,40 @@ def run_case_worker(arrays, identity, base, binding, case, fold, out, budget, in
                 raise ValueError("Nonfinite predictions")
         result.pop("predictions_sha256", None)
         return {**result, "resources": resources}, predictions
+    except Exception as error:
+        _attach_failure_diagnostics(
+            error,
+            _build_failure_diagnostics(error, stage, resources=resources, scratch=scratch),
+        )
+        raise
     finally:
-        deadline = min(deadline, time.monotonic() + 5)
-        while True:
-            try:
-                scratch_manager.cleanup()
-                break
-            except PermissionError:
-                if time.monotonic() >= deadline:
-                    raise RuntimeError("Scratch cleanup exceeded allowance")
-                time.sleep(min(.02, max(0, deadline - time.monotonic())))
+        if scratch_manager is not None:
+            deadline = min(deadline, time.monotonic() + 5)
+            while True:
+                try:
+                    scratch_manager.cleanup()
+                    break
+                except PermissionError:
+                    if time.monotonic() >= deadline:
+                        cleanup_error = RuntimeError("Scratch cleanup exceeded allowance")
+                        _attach_failure_diagnostics(
+                            cleanup_error,
+                            _build_failure_diagnostics(
+                                cleanup_error, "scratch_cleanup",
+                                resources=resources, scratch=scratch,
+                            ),
+                        )
+                        raise cleanup_error
+                    time.sleep(min(.02, max(0, deadline - time.monotonic())))
+                except Exception as cleanup_error:
+                    _attach_failure_diagnostics(
+                        cleanup_error,
+                        _build_failure_diagnostics(
+                            cleanup_error, "scratch_cleanup",
+                            resources=resources, scratch=scratch,
+                        ),
+                    )
+                    raise
 
 
 def finalize(out, budget):
@@ -555,6 +1138,7 @@ def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resum
                     if {k: v for k, v in current.items() if k != "reports"} != bound["pilot_reference"]:
                         raise ValueError("Finalized pilot changed")
                 budget.begin(key, cap)
+                case_stage = "protocol_load"
                 try:
                     history, frozen = load_training_protocol(source)
                     membership = frozen["splits.json"]["folds"][fold - 1]
@@ -563,10 +1147,13 @@ def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resum
                     if inner_membership(membership) != c["inner_memberships"][str(fold)]:
                         raise ValueError("Inner engine memberships changed")
                     context = frozen["endpoints.json"]["contexts"][f"cv_fold_{fold}"]
+                    case_stage = "fold_preparation"
                     arrays, targets, identity = prepare_fold(history, membership, context)
+                    case_stage = "worker_execution"
                     result, predictions = run_case_worker(
                         arrays, identity, base, bound, case, fold, out, budget, interpreter, reviewed_pilot,
                     )
+                    case_stage = "result_recording"
                     if phase == "full":
                         import numpy as np
                         from reliabilityml.evaluation_metrics import endpoint_metrics
@@ -599,12 +1186,14 @@ def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resum
                             )
                         ):
                             raise ValueError("Unequal inner protocol or selected features")
+                    case_stage = "source_verification"
                     verify_training_source_unchanged(source, frozen)
                 except Exception as error:
                     result = {
                         "status": "FAIL", "case": case, "fold": fold, "phase": phase,
                         "error_category": "worker_or_protocol_failure",
                         "error_type": type(error).__name__,
+                        "failure_diagnostics": _failure_diagnostics_for_error(error, case_stage),
                     }
                 result.update(reproducibility=bound, preflight=hardware)
                 p = out / (key + ".json")
@@ -896,6 +1485,7 @@ def preflight(raw_dir=None, interpreter=None, phase="pilot", reviewed_pilot=None
     if free < c["minimum_disk_free_bytes"]:
         reasons.append("insufficient_disk")
     base = None
+    startup_probe_report = None
     try:
         if interpreter is None:
             interpreter = tf_interpreter()
@@ -924,10 +1514,37 @@ def preflight(raw_dir=None, interpreter=None, phase="pilot", reviewed_pilot=None
         reasons.append("protocol_runtime_or_phase_unverified:" + type(error).__name__)
         remaining = None
         required = None
+    if not reasons:
+        try:
+            startup_probe_report = startup_probe(interpreter)
+        except Exception as error:
+            message, truncated = _sanitize_text(error, MAX_ERROR_MESSAGE_CHARS)
+            startup_probe_report = {
+                "executed": True, "status": "FAIL", "execution_ready": False,
+                "stop_reasons": ["tensorflow_startup_probe_failed"],
+                "timeout_seconds": PROBE_TIMEOUT_SECONDS,
+                "resources": None, "post_import": None,
+                "failure": {
+                    "stage": "probe_setup",
+                    "error_type": _error_type_name(error),
+                    "message": message,
+                    "message_truncated": truncated,
+                },
+            }
+        if not startup_probe_report.get("execution_ready"):
+            reasons.append("tensorflow_startup_probe_failed")
+    else:
+        startup_probe_report = {
+            "executed": False, "status": "SKIPPED", "execution_ready": False,
+            "stop_reasons": ["skipped_due_to_preflight_block"],
+            "timeout_seconds": PROBE_TIMEOUT_SECONDS,
+            "resources": None, "post_import": None, "failure": None,
+        }
     return {
         **hardware, "disk_free_bytes": free, "stop_reasons": reasons,
         "execution_ready": not reasons, "phase": phase,
         "remaining_seconds": remaining, "required_seconds": required,
+        "startup_probe": startup_probe_report,
         "training_executed": False, "ram_enforcement": "monitoring-only",
         "evaluation_scope": c["evaluation_scope"],
         "feature_selection": "fit_fold_nonconstant_v1",
@@ -960,9 +1577,15 @@ def make_model(tf, kind, training_windows):
 
 def training_resource_check():
     """Fresh RAM/CPU gate after runtime import and before each fit/refit."""
-    report = legacy.preflight(load_config())
-    if not report["execution_ready"]:
-        raise RuntimeError("Fresh training resource gate blocked")
+    try:
+        report = legacy.preflight(load_config())
+    except Exception as error:
+        error.fd003_failure_stage = "resource_check"
+        raise
+    if not isinstance(report, dict) or report.get("execution_ready") is not True:
+        error = RuntimeError("Fresh training resource gate blocked")
+        error.fd003_failure_stage = "resource_check"
+        raise error
     return report
 
 
@@ -1047,95 +1670,112 @@ def worker(scratch, *, execute_authorized=False):
     """Child does no CSV/pandas protocol preparation; no outer targets transferred."""
     if not execute_authorized:
         raise PermissionError("Authorized worker flag required")
-    scratch = Path(scratch).resolve()
-    spec_path = scratch / "spec.json"
-    if spec_path.is_symlink() or spec_path.stat().st_size > 65536:
-        raise ValueError("Unsafe worker specification")
-    spec = json.loads(spec_path.read_text())
-    base = spec["base_binding"]
-    phase = spec["phase"]
-    reviewed = spec.get("reviewed_pilot")
-    static_integrity(base)
-    bound_base = phase_binding(base, phase, reviewed)
-    out, binding, ledger = read_phase(bound_base, worker_key=spec["key"])
-    if scratch.parent != out or Path.cwd().resolve() != scratch:
-        raise ValueError("Worker outside its claimed private directory")
-    if ledger["cases"][spec["key"]].get("transfer_sha256") != spec["transfer_sha256"]:
-        raise ValueError("Transfer lacks coordinator's active ledger receipt")
-    manifest, arrays = read_transfer(scratch, spec["transfer_sha256"], binding, spec["key"])
-    kind = manifest["case"]
-    profile = "main" if kind == CASES[2] else "tensorflow"
-    if (
-        runtime(profile) != load_config()[profile + "_runtime"]
-        or legacy.byte_hash(sys.executable) != base[profile + "_interpreter_sha256"]
-    ):
-        raise ValueError("Worker interpreter/runtime mismatch")
-    import numpy as np
-    from reliabilityml.evaluation_supervisor import process_affinity
-    from threadpoolctl import threadpool_limits, threadpool_info
-
-    if process_affinity().bit_count() > 4:
-        raise RuntimeError("Worker affinity unavailable")
-    random.seed(42)
-    np.random.seed(42)
-    start = time.monotonic()
-    with threadpool_limits(limits=4):
-        if kind == CASES[2]:
-            legacy._frozen()
-            from sklearn.ensemble import RandomForestRegressor
-
-            fit_preflight = training_resource_check()
-            model = RandomForestRegressor(**load_config()["rf"])
-            model.fit(arrays["train_x"], arrays["train_y"])
-            predictions = None
-            if phase == "full":
-                predictions = np.asarray(model.predict(arrays["eval_x"]), dtype=np.float32)
-                if predictions.shape != (manifest["identity"]["sample_count"],) or not np.isfinite(predictions).all():
-                    raise ValueError("Invalid RF predictions")
-            training = {
-                "fit_seconds": time.monotonic() - start,
-                "matched_training_rows": int(len(arrays["train_y"])),
-                "fit_preflight": fit_preflight,
-            }
-        else:
-            if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
-                raise RuntimeError("GPU must be disabled before TensorFlow import")
-            import tensorflow as tf
-
-            if tf.sysconfig.get_build_info().get("is_cuda_build") is not False:
-                raise RuntimeError("CPU-only TensorFlow build required")
-            tf.config.set_visible_devices([], "GPU")
-            tf.config.threading.set_intra_op_parallelism_threads(4)
-            tf.config.threading.set_inter_op_parallelism_threads(1)
-            tf.config.experimental.enable_op_determinism()
-            if tf.config.get_visible_devices("GPU"):
-                raise RuntimeError("Unexpected GPU visibility")
-            training, predictions = train_neural(
-                arrays, kind, phase, execute_authorized=True, tf_module=tf,
-            )
-        pools = [
-            {"internal_api": p.get("internal_api"), "num_threads": p["num_threads"]}
-            for p in threadpool_info()
-        ]
-        if any(p["num_threads"] > 4 for p in pools):
-            raise RuntimeError("Worker numerical thread pools exceed limit")
-    result = {
-        "status": "PASS", "case": kind, "fold": manifest["fold"],
-        "training": training, "threadpools": pools, "runtime": runtime(profile),
-        "worker_seconds": time.monotonic() - start,
-    }
-    if phase == "full":
+    scratch = Path(scratch)
+    stage = "worker_startup"
+    try:
+        scratch = scratch.resolve()
+        spec_path = scratch / "spec.json"
+        if spec_path.is_symlink() or spec_path.stat().st_size > 65536:
+            raise ValueError("Unsafe worker specification")
+        spec = json.loads(spec_path.read_text())
+        base = spec["base_binding"]
+        phase = spec["phase"]
+        reviewed = spec.get("reviewed_pilot")
+        static_integrity(base)
+        bound_base = phase_binding(base, phase, reviewed)
+        out, binding, ledger = read_phase(bound_base, worker_key=spec["key"])
+        if scratch.parent != out or Path.cwd().resolve() != scratch:
+            raise ValueError("Worker outside its claimed private directory")
+        stage = "transfer_validation"
+        if ledger["cases"][spec["key"]].get("transfer_sha256") != spec["transfer_sha256"]:
+            raise ValueError("Transfer lacks coordinator's active ledger receipt")
+        manifest, arrays = read_transfer(scratch, spec["transfer_sha256"], binding, spec["key"])
+        kind = manifest["case"]
+        profile = "main" if kind == CASES[2] else "tensorflow"
+        stage = "runtime_validation"
         if (
-            predictions is None
-            or predictions.shape != (manifest["identity"]["sample_count"],)
-            or not np.isfinite(predictions).all()
+            runtime(profile) != load_config()[profile + "_runtime"]
+            or legacy.byte_hash(sys.executable) != base[profile + "_interpreter_sha256"]
         ):
-            raise ValueError("Invalid predictions")
-        with (scratch / "predictions.npy").open("xb") as stream:
-            np.save(stream, predictions, allow_pickle=False)
-        result["predictions_sha256"] = legacy.byte_hash(scratch / "predictions.npy")
-    legacy.atomic_json(scratch / "worker.json", result)
-    return result
+            raise ValueError("Worker interpreter/runtime mismatch")
+        import numpy as np
+        from reliabilityml.evaluation_supervisor import process_affinity
+        from threadpoolctl import threadpool_limits, threadpool_info
+
+        stage = "cpu_affinity"
+        if process_affinity().bit_count() > 4:
+            raise RuntimeError("Worker affinity unavailable")
+        random.seed(42)
+        np.random.seed(42)
+        start = time.monotonic()
+        with threadpool_limits(limits=4):
+            if kind == CASES[2]:
+                stage = "runtime_validation"
+                legacy._frozen()
+                from sklearn.ensemble import RandomForestRegressor
+
+                stage = "resource_check"
+                fit_preflight = training_resource_check()
+                stage = "training"
+                model = RandomForestRegressor(**load_config()["rf"])
+                model.fit(arrays["train_x"], arrays["train_y"])
+                predictions = None
+                if phase == "full":
+                    predictions = np.asarray(model.predict(arrays["eval_x"]), dtype=np.float32)
+                    if predictions.shape != (manifest["identity"]["sample_count"],) or not np.isfinite(predictions).all():
+                        raise ValueError("Invalid RF predictions")
+                training = {
+                    "fit_seconds": time.monotonic() - start,
+                    "matched_training_rows": int(len(arrays["train_y"])),
+                    "fit_preflight": fit_preflight,
+                }
+            else:
+                stage = "tensorflow_import"
+                if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
+                    raise RuntimeError("GPU must be disabled before TensorFlow import")
+                import tensorflow as tf
+
+                if tf.sysconfig.get_build_info().get("is_cuda_build") is not False:
+                    raise RuntimeError("CPU-only TensorFlow build required")
+                tf.config.set_visible_devices([], "GPU")
+                tf.config.threading.set_intra_op_parallelism_threads(4)
+                tf.config.threading.set_inter_op_parallelism_threads(1)
+                tf.config.experimental.enable_op_determinism()
+                if tf.config.get_visible_devices("GPU"):
+                    raise RuntimeError("Unexpected GPU visibility")
+                stage = "training"
+                training, predictions = train_neural(
+                    arrays, kind, phase, execute_authorized=True, tf_module=tf,
+                )
+            stage = "result_validation"
+            pools = [
+                {"internal_api": p.get("internal_api"), "num_threads": p["num_threads"]}
+                for p in threadpool_info()
+            ]
+            if any(p["num_threads"] > 4 for p in pools):
+                raise RuntimeError("Worker numerical thread pools exceed limit")
+        result = {
+            "status": "PASS", "case": kind, "fold": manifest["fold"],
+            "training": training, "threadpools": pools, "runtime": runtime(profile),
+            "worker_seconds": time.monotonic() - start,
+        }
+        if phase == "full":
+            if (
+                predictions is None
+                or predictions.shape != (manifest["identity"]["sample_count"],)
+                or not np.isfinite(predictions).all()
+            ):
+                raise ValueError("Invalid predictions")
+            with (scratch / "predictions.npy").open("xb") as stream:
+                np.save(stream, predictions, allow_pickle=False)
+            result["predictions_sha256"] = legacy.byte_hash(scratch / "predictions.npy")
+        legacy.atomic_json(scratch / "worker.json", result)
+        return result
+    except Exception as error:
+        _record_worker_failure(
+            scratch, getattr(error, "fd003_failure_stage", stage), error,
+        )
+        raise
 
 
 if __name__ == "__main__":

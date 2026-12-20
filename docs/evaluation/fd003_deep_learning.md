@@ -88,6 +88,52 @@ Windows Job Object supervisor with CPU affinity/thread pools limited to four,
 TensorFlow CPU-only isolation, GPU visibility disabled, fresh RAM/CPU/disk
 preflight per case and descendant cleanup. RAM is monitored, not OS-capped.
 
+## Pre-claim TensorFlow CPU startup probe
+
+Before any phase claim is created, `preflight()` runs a supervised, bounded
+`startup_probe` through the existing Windows Job Object supervisor under the
+shared execution lock. It is skipped when an ordinary preflight blocker already
+exists. The child:
+
+- runs with GPU visibility disabled and bounded thread environment variables;
+- imports TensorFlow, requires a CPU-only build, hides GPUs and applies the same
+  deterministic threading settings as the neural worker;
+- rechecks the post-import hardware report, including at least 4 GiB available
+  RAM, CPU/memory pressure, available logical CPUs and minimum free disk;
+- never creates a model, fits data or writes outside its disposable probe
+  scratch (strict, bounded `probe-result.json`).
+
+Invalid or missing readings, import/GPU failures, probe timeouts, supervisor
+control failures, descendant-cleanup failures and probe scratch cleanup failures
+are fail-closed: preflight reports `tensorflow_startup_probe_failed` and no
+claim, budget or phase namespace is created. A probe result is not accepted on
+unverified data; the probe report is part of the read-only preflight output and
+is not persisted into successful case schemas.
+
+## Worker failure diagnostics
+
+Worker exceptions write a strict, atomic `worker-error.json` (at most 8 KiB)
+inside disposable scratch before the process exits. It records an allowlisted
+stage (`worker_startup`, `transfer_validation`, `runtime_validation`,
+`cpu_affinity`, `tensorflow_import`, `resource_check`, `training`,
+`result_validation`), exception type and a bounded sanitized message. Messages
+are capped at 240 characters and redact absolute paths, environment-style
+assignments and secret-like values; raw sensor data, labels, secrets and full
+environment dumps are never included.
+
+The coordinator reads the worker diagnostic from scratch before cleanup and
+persists a bounded `failure_diagnostics` object in the FAIL case report. It
+contains the selected stage/error/message, stage provenance (`worker` or
+`coordinator`), the worker diagnostic verification status (`recorded`,
+`missing`, `invalid`, `not_applicable`), a sanitized coordinator failure record
+and the allowlisted supervisor fields (exit code, timeout, wall time, peak
+committed memory, CPU limits, descendant cleanup/job process counts and CPU
+time). Missing, malformed, oversized or unexpected worker diagnostics are never
+trusted and fall back to the coordinator stage/message. The existing top-level
+`error_type`, supervisor validation, one-time claims, budgets, no-retry behavior
+and successful result schemas are unchanged. Persistent scratch cleanup failure
+remains fail-closed and is itself diagnosed as `scratch_cleanup`.
+
 ## Synthetic verification
 
 `tests/test_fd003_foundation.py` and `tests/test_fd003_runner.py` use synthetic
@@ -95,4 +141,9 @@ fixtures and mocked model fitting only. They check frozen split/endpoint replay,
 feature consistency and FD001 differences, engine/future-cycle leakage,
 train-only selection/scaling, inner validation and fresh refit, matched
 endpoints, budget/namespace separation, hash tampering, restart, timeout and
-cleanup. No synthetic test fits real data or touches official-test labels.
+cleanup. They also cover bounded/sanitized worker diagnostics, safe handling of
+missing/invalid scratch diagnostics, supervisor-field preservation, FAIL report
+persistence before scratch cleanup, probe PASS and fail-closed paths, and
+post-import 4 GiB RAM/CPU/disk rechecks using a fake TensorFlow module and mocked
+supervisor (no live TensorFlow startup probe). No synthetic test fits real data
+or touches official-test labels.

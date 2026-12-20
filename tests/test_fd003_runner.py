@@ -110,6 +110,109 @@ def resource(cap=360, **overrides):
     return value
 
 
+def valid_post_import(config=None):
+    config = runner.load_config() if config is None else config
+    return {
+        "available_ram_bytes": config["minimum_available_ram_bytes"],
+        "memory_load_percent": 10.0,
+        "cpu_busy_percent": 5.0,
+        "available_logical_cpus": 4,
+        "disk_free_bytes": config["minimum_disk_free_bytes"] + 1024,
+        "stop_reasons": [],
+        "report_ready": True,
+    }
+
+
+def valid_probe_hardware(config=None, **overrides):
+    config = runner.load_config() if config is None else config
+    value = {
+        "execution_ready": True,
+        "stop_reasons": [],
+        "available_ram_bytes": config["minimum_available_ram_bytes"],
+        "memory_load_percent": 10.0,
+        "cpu_busy_percent": 5.0,
+        "available_logical_cpus": 4,
+    }
+    value.update(overrides)
+    return value
+
+
+def make_probe_tf(*, cuda_build=False, visible_gpu=()):
+    mocks = {
+        "set_visible": Mock(),
+        "set_intra": Mock(),
+        "set_inter": Mock(),
+        "determinism": Mock(),
+        "get_visible": Mock(return_value=list(visible_gpu)),
+    }
+    tf = SimpleNamespace(
+        sysconfig=SimpleNamespace(get_build_info=lambda: {"is_cuda_build": cuda_build}),
+        config=SimpleNamespace(
+            set_visible_devices=mocks["set_visible"],
+            threading=SimpleNamespace(
+                set_intra_op_parallelism_threads=mocks["set_intra"],
+                set_inter_op_parallelism_threads=mocks["set_inter"],
+            ),
+            experimental=SimpleNamespace(enable_op_determinism=mocks["determinism"]),
+            get_visible_devices=mocks["get_visible"],
+        ),
+    )
+    return tf, mocks
+
+
+def probe_payload(config=None, *, status="PASS", failure=None, post_import=None, **overrides):
+    config = runner.load_config() if config is None else config
+    payload = {
+        "schema_version": 1,
+        "status": status,
+        "cpu_build": True,
+        "visible_gpu_count": 0,
+        "tensorflow_runtime": dict(config["tensorflow_runtime"]),
+        "post_import": valid_post_import(config) if post_import is None else post_import,
+        "failure": failure,
+    }
+    if status == "FAIL":
+        payload.update(cpu_build=None, visible_gpu_count=None, tensorflow_runtime=None)
+    payload.update(overrides)
+    return payload
+
+
+def probe_pass_report():
+    config = runner.load_config()
+    return {
+        "executed": True,
+        "status": "PASS",
+        "execution_ready": True,
+        "stop_reasons": [],
+        "timeout_seconds": runner.PROBE_TIMEOUT_SECONDS,
+        "resources": {
+            "exit_code": 0, "timed_out": False, "wall_seconds": 1.0,
+            "timeout_seconds": runner.PROBE_TIMEOUT_SECONDS,
+            "peak_job_commit_bytes": 123456, "allowed_logical_cpus": 4,
+            "cpu_thread_limit": 4,
+        },
+        "post_import": valid_post_import(config),
+        "failure": None,
+    }
+
+
+def assert_worker_error_file(scratch, expected_stage):
+    path = Path(scratch) / "worker-error.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    assert set(record) == {
+        "schema_version", "status", "stage", "error_type", "message", "message_truncated",
+    }
+    assert record["schema_version"] == 1 and record["status"] == "ERROR"
+    assert record["stage"] == expected_stage
+    assert isinstance(record["error_type"], str) and record["error_type"]
+    assert isinstance(record["message"], str)
+    assert len(record["message"]) <= runner.MAX_ERROR_MESSAGE_CHARS
+    assert type(record["message_truncated"]) is bool
+    assert "C:\\" not in record["message"] and "/Users/" not in record["message"]
+    assert not (Path(scratch) / "worker-error.json.pending").exists()
+    return record
+
+
 def test_matrix_limits_budget_separation_and_namespaces():
     pilot, full = runner.matrix("pilot"), runner.matrix("full")
     assert pilot == [
@@ -244,19 +347,25 @@ def test_preflight_read_only_success_and_blocks(tmp_path, monkeypatch):
         },
     )
     monkeypatch.setattr(runner.shutil, "disk_usage", lambda path: SimpleNamespace(free=10 * 1024**3))
+    probe = Mock(return_value=probe_pass_report())
+    monkeypatch.setattr(runner, "startup_probe", probe)
     interpreter = tmp_path / "python.exe"
     ready = runner.preflight(raw, interpreter=interpreter, phase="pilot")
     assert ready["execution_ready"] and ready["training_executed"] is False
     assert ready["remaining_seconds"] == 1200 and ready["required_seconds"] == 855
+    assert ready["startup_probe"] == probe.return_value
     assert not (tmp_path / "evidence").exists()
 
     missing_source = runner.preflight(None, interpreter=interpreter, phase="pilot")
     assert not missing_source["execution_ready"]
     assert "training_dataset_not_supplied" in missing_source["stop_reasons"]
+    assert missing_source["startup_probe"]["status"] == "SKIPPED"
+    assert missing_source["startup_probe"]["executed"] is False
 
     monkeypatch.setattr(runner.shutil, "disk_usage", lambda path: SimpleNamespace(free=1))
     low_disk = runner.preflight(raw, interpreter=interpreter, phase="pilot")
     assert not low_disk["execution_ready"] and "insufficient_disk" in low_disk["stop_reasons"]
+    assert low_disk["startup_probe"]["status"] == "SKIPPED"
 
     monkeypatch.setattr(runner.shutil, "disk_usage", lambda path: SimpleNamespace(free=10 * 1024**3))
     monkeypatch.setattr(
@@ -265,13 +374,100 @@ def test_preflight_read_only_success_and_blocks(tmp_path, monkeypatch):
     )
     low_ram = runner.preflight(raw, interpreter=interpreter, phase="pilot")
     assert not low_ram["execution_ready"] and low_ram["stop_reasons"] == ["low_available_ram"]
+    assert low_ram["startup_probe"]["status"] == "SKIPPED"
+    assert low_ram["startup_probe"]["stop_reasons"] == ["skipped_due_to_preflight_block"]
 
     monkeypatch.setattr(runner.legacy, "preflight", lambda config: {"execution_ready": True, "stop_reasons": []})
     monkeypatch.setattr(runner, "tf_interpreter", Mock(side_effect=RuntimeError("missing tf")))
     missing_runtime = runner.preflight(raw, phase="pilot")
     assert not missing_runtime["execution_ready"]
     assert any("protocol_runtime_or_phase_unverified" in reason for reason in missing_runtime["stop_reasons"])
+    assert missing_runtime["startup_probe"]["status"] == "SKIPPED"
+    probe.assert_called_once_with(interpreter)
     assert not (tmp_path / "evidence").exists()
+
+
+def test_preflight_probe_failure_blocks_and_runtime_error_is_sanitized(tmp_path, monkeypatch):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setattr(runner, "base_binding", lambda interpreter: {"synthetic": True})
+    monkeypatch.setattr(runner, "load_training_protocol", lambda source: (None, {}))
+    monkeypatch.setattr(
+        runner.legacy, "preflight",
+        lambda config: {
+            "execution_ready": True, "stop_reasons": [], "gpu_used": False,
+            "available_ram_bytes": 8 * 1024**3,
+        },
+    )
+    monkeypatch.setattr(runner.shutil, "disk_usage", lambda path: SimpleNamespace(free=10 * 1024**3))
+    interpreter = tmp_path / "python.exe"
+    failed_probe = {
+        **probe_pass_report(), "status": "FAIL", "execution_ready": False,
+        "stop_reasons": ["tensorflow_startup_probe_failed"],
+        "failure": {
+            "stage": "tensorflow_import", "error_type": "ImportError",
+            "message": "DLL load failed", "message_truncated": False,
+        },
+    }
+    monkeypatch.setattr(runner, "startup_probe", lambda interp: failed_probe)
+    blocked = runner.preflight(raw, interpreter=interpreter, phase="pilot")
+    assert blocked["execution_ready"] is False
+    assert blocked["stop_reasons"] == ["tensorflow_startup_probe_failed"]
+    assert blocked["startup_probe"] == failed_probe
+    assert not (tmp_path / "evidence").exists()
+
+    monkeypatch.setattr(
+        runner, "startup_probe",
+        Mock(side_effect=RuntimeError(
+            "probe launch C:\\Users\\Secret User\\lab\\probe.py token=abc123 " + "z" * 400
+        )),
+    )
+    errored = runner.preflight(raw, interpreter=interpreter, phase="pilot")
+    assert errored["execution_ready"] is False
+    report = errored["startup_probe"]
+    assert report["status"] == "FAIL" and report["failure"]["stage"] == "probe_setup"
+    assert report["failure"]["error_type"] == "RuntimeError"
+    assert report["failure"]["message_truncated"] is True
+    message = report["failure"]["message"]
+    assert len(message) <= runner.MAX_ERROR_MESSAGE_CHARS
+    assert message.startswith("probe launch <path>")
+    assert "C:\\" not in message and "Secret User" not in message and "abc123" not in message
+
+
+def test_run_probe_failure_creates_no_claim_or_evidence(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    interpreter = tmp_path / "python.exe"
+    interpreter.write_bytes(b"synthetic")
+    monkeypatch.setattr(runner, "tf_interpreter", lambda: interpreter)
+    monkeypatch.setattr(runner, "base_binding", lambda interp: {"synthetic": True})
+    monkeypatch.setattr(runner, "load_training_protocol", lambda source: (None, {}))
+    monkeypatch.setattr(
+        runner.legacy, "preflight",
+        lambda config: {
+            "execution_ready": True, "stop_reasons": [], "gpu_used": False,
+            "available_ram_bytes": 8 * 1024**3,
+        },
+    )
+    monkeypatch.setattr(runner.shutil, "disk_usage", lambda path: SimpleNamespace(free=10 * 1024**3))
+    probe = Mock(return_value={
+        **probe_pass_report(), "status": "FAIL", "execution_ready": False,
+        "stop_reasons": ["tensorflow_startup_probe_timeout"], "failure": {
+            "stage": "probe_controls", "error_type": "RuntimeError",
+            "message": "Supervised startup probe deadline/resource/cleanup check failed",
+            "message_truncated": False,
+        },
+    })
+    monkeypatch.setattr(runner, "startup_probe", probe)
+    with pytest.raises(RuntimeError, match="Preflight blocked; no allocation created"):
+        runner.run(raw, "pilot", execute_authorized=True, create=True)
+    out, claim, lock = runner.paths("pilot")
+    probe.assert_called_once_with(interpreter)
+    assert not out.exists() and not claim.exists()
+    assert not list(tmp_path.glob("evidence/m02-d-fd003-v1-pilot*"))
+    assert lock.exists()
 
 
 def test_base_binding_records_source_frozen_runtime_and_interpreter_hashes(monkeypatch):
@@ -981,9 +1177,21 @@ def test_worker_neural_validates_receipt_runtime_cpu_gpu_affinity_threadpool(
         with pytest.raises(FileNotFoundError):
             runner.worker(state.scratch, execute_authorized=True)
         train.assert_not_called()
+        assert_worker_error_file(state.scratch, "worker_startup")
         return
     with pytest.raises((ValueError, RuntimeError)):
         runner.worker(state.scratch, execute_authorized=True)
+    expected_stages = {
+        "runtime": "runtime_validation",
+        "receipt": "transfer_validation",
+        "gpu_environment": "tensorflow_import",
+        "gpu_build": "tensorflow_import",
+        "gpu_visible": "tensorflow_import",
+        "affinity": "cpu_affinity",
+        "threadpool": "result_validation",
+        "interpreter_receipt": "runtime_validation",
+    }
+    assert_worker_error_file(state.scratch, expected_stages[failure])
     if failure == "threadpool":
         # The fit itself is mocked, then the worker rejects an oversized pool.
         train.assert_called_once()
@@ -1303,6 +1511,16 @@ def test_worker_rf_failures_block_before_or_during_mocked_fit(
     monkeypatch.setattr(sklearn_ensemble, "RandomForestRegressor", FakeRF)
     with pytest.raises((ValueError, RuntimeError)):
         runner.worker(state.scratch, execute_authorized=True)
+    expected_stages = {
+        "runtime": "runtime_validation",
+        "interpreter_receipt": "runtime_validation",
+        "affinity": "cpu_affinity",
+        "preflight_blocked": "resource_check",
+        "prediction_shape": "training",
+        "prediction_nonfinite": "training",
+        "threadpool": "result_validation",
+    }
+    assert_worker_error_file(state.scratch, expected_stages[failure])
     if failure in ("runtime", "interpreter_receipt", "affinity", "preflight_blocked"):
         assert instances == []
     else:
@@ -2863,12 +3081,13 @@ def test_run_requires_authorization_exclusive_mode_and_source_boundaries(tmp_pat
     monkeypatch.setattr(runner, "preflight", original_preflight)
 
 
-@pytest.mark.parametrize("stage,expected_type", [
-    ("prepare", "ValueError"), ("worker", "RuntimeError"),
-    ("verify_source", "ValueError"),
+@pytest.mark.parametrize("stage,expected_type,expected_stage,message", [
+    ("prepare", "ValueError", "fold_preparation", "synthetic prepare failure"),
+    ("worker", "RuntimeError", "worker_execution", "synthetic worker failure"),
+    ("verify_source", "ValueError", "source_verification", "synthetic source changed"),
 ])
 def test_run_case_failures_record_fail_and_block_retry(
-    stage, expected_type, tmp_path, monkeypatch,
+    stage, expected_type, expected_stage, message, tmp_path, monkeypatch,
 ):
     state = install_run_harness(monkeypatch, tmp_path)
     source = state["source"]
@@ -2902,6 +3121,22 @@ def test_run_case_failures_record_fail_and_block_retry(
             "execution_ready": True, "stop_reasons": [],
             "available_ram_bytes": 8 * 1024**3,
             "disk_free_bytes": state["disk_free"],
+        },
+        "failure_diagnostics": {
+            "schema_version": 1,
+            "stage": expected_stage,
+            "stage_source": "coordinator",
+            "error_type": expected_type,
+            "message": message,
+            "message_truncated": False,
+            "worker_diagnostic": "not_applicable",
+            "coordinator": {
+                "stage": expected_stage,
+                "error_type": expected_type,
+                "message": message,
+                "message_truncated": False,
+            },
+            "supervisor": None,
         },
     }
     ledger = json.loads((out / "budget.json").read_text())
@@ -3159,10 +3394,667 @@ def test_preflight_existing_partial_claim_uses_remaining_reservations(
                 "reproducibility": bound,
             })
             budget.finish("lstm32-f1", "PASS", legacy.byte_hash(evidence))
+    probe = Mock(return_value=probe_pass_report())
+    monkeypatch.setattr(runner, "startup_probe", probe)
     report = runner.preflight(raw, interpreter=interpreter, phase="pilot")
     assert report["execution_ready"] is True
     assert report["stop_reasons"] == []
+    assert report["startup_probe"] == probe.return_value
+    probe.assert_called_once_with(interpreter)
     assert report["required_seconds"] == 490
     assert report["remaining_seconds"] == pytest.approx(835, abs=1)
     assert report["phase"] == "pilot"
     assert claim.is_file() and (out / "budget.json").is_file()
+
+
+def test_worker_transfer_validation_failure_records_stage(tmp_path, monkeypatch):
+    state = setup_phase(monkeypatch, tmp_path, phase="pilot", case="lstm32")
+    monkeypatch.chdir(state.scratch)
+    (state.scratch / "transfer.json").write_bytes(b"{broken")
+    with pytest.raises(ValueError, match="Transfer manifest hash/size mismatch"):
+        runner.worker(state.scratch, execute_authorized=True)
+    record = assert_worker_error_file(state.scratch, "transfer_validation")
+    assert record["error_type"] == "ValueError"
+    assert "Transfer manifest hash/size mismatch" in record["message"]
+
+
+def test_worker_diagnostic_write_failure_does_not_mask_original_error(tmp_path, monkeypatch):
+    state = setup_phase(monkeypatch, tmp_path, phase="pilot", case="lstm32")
+    monkeypatch.chdir(state.scratch)
+    (state.scratch / "transfer.json").write_bytes(b"{broken")
+
+    def fail_diagnostic_write(path, value):
+        if Path(path).name == "worker-error.json":
+            raise OSError("synthetic diagnostic write failure")
+        return legacy.atomic_json(path, value)
+
+    monkeypatch.setattr(runner.legacy, "atomic_json", fail_diagnostic_write)
+    with pytest.raises(ValueError, match="Transfer manifest hash/size mismatch"):
+        runner.worker(state.scratch, execute_authorized=True)
+    assert not (state.scratch / "worker-error.json").exists()
+    assert not (state.scratch / "worker-error.json.pending").exists()
+
+
+def test_worker_failure_diagnostic_sanitizes_paths_secrets_and_truncates(tmp_path, monkeypatch):
+    import threadpoolctl
+    from sklearn import ensemble as sklearn_ensemble
+    from reliabilityml import evaluation_supervisor as supervisor
+
+    base = {"main_interpreter_sha256": legacy.byte_hash(sys.executable)}
+    state = setup_phase(monkeypatch, tmp_path, phase="pilot", case="rf-matched", base=base)
+    monkeypatch.chdir(state.scratch)
+    config = runner.load_config()
+    monkeypatch.setattr(runner, "runtime", lambda profile: dict(config[profile + "_runtime"]))
+    monkeypatch.setattr(supervisor, "process_affinity", lambda: 0b1111)
+    monkeypatch.setattr(
+        threadpoolctl, "threadpool_info",
+        lambda: [{"internal_api": "openblas", "num_threads": 4}],
+    )
+    monkeypatch.setattr(legacy, "_frozen", lambda: None)
+    monkeypatch.setattr(legacy, "preflight", lambda c: {"execution_ready": True})
+
+    class FailingRF:
+        def __init__(self, **kwargs):
+            pass
+
+        def fit(self, X, y):
+            raise RuntimeError(
+                "fit failed at C:\\Users\\Secret User\\lab\\sensor rows.csv "
+                "token=abc123 PASSWORD=hunter2 " + "z" * 400
+            )
+
+    monkeypatch.setattr(sklearn_ensemble, "RandomForestRegressor", FailingRF)
+    with pytest.raises(RuntimeError, match="fit failed"):
+        runner.worker(state.scratch, execute_authorized=True)
+    record = assert_worker_error_file(state.scratch, "training")
+    assert record["error_type"] == "RuntimeError"
+    assert record["message_truncated"] is True
+    assert len(record["message"]) == runner.MAX_ERROR_MESSAGE_CHARS
+    message = record["message"]
+    assert message.startswith("fit failed at <path>")
+    assert "<redacted>" in message
+    for leaked in ("C:\\", "Secret User", "sensor rows", "abc123", "hunter2"):
+        assert leaked not in message
+
+
+@pytest.mark.parametrize(
+    "diagnostic_state,expected_status",
+    [
+        ("missing", "missing"),
+        ("invalid_json", "invalid"),
+        ("invalid_schema", "invalid"),
+        ("oversize", "invalid"),
+    ],
+)
+def test_run_case_worker_reads_worker_diagnostic_safely_before_cleanup(
+    diagnostic_state, expected_status, tmp_path, monkeypatch,
+):
+    from reliabilityml import evaluation_supervisor as supervisor
+
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    arrays = base_arrays()
+    identity = make_identity()
+    binding = {"phase": "pilot"}
+    out = tmp_path / "phase-out"
+    out.mkdir()
+    clock = Clock()
+    captured = {}
+
+    def fake_supervise(command, *, cwd, environment, timeout, threads):
+        scratch = Path(cwd)
+        captured["scratch"] = scratch
+        if diagnostic_state == "invalid_json":
+            (scratch / "worker-error.json").write_text("{broken")
+        elif diagnostic_state == "invalid_schema":
+            legacy.atomic_json(scratch / "worker-error.json", {
+                "schema_version": 1, "status": "ERROR", "stage": "training",
+                "error_type": "RuntimeError", "message": "synthetic",
+                "message_truncated": False, "extra": "unexpected",
+            })
+        elif diagnostic_state == "oversize":
+            (scratch / "worker-error.json").write_text("x" * (runner.MAX_WORKER_DIAGNOSTIC_BYTES + 1))
+        return resource(
+            cap=360, exit_code=1, wall_seconds=2.5, peak_job_commit_bytes=777,
+            affinity_mask=15, total_job_processes=3, job_cpu_seconds=1.25,
+        )
+
+    monkeypatch.setattr(supervisor, "supervise", fake_supervise)
+    with pytest.raises(RuntimeError, match="Worker deadline/resource/cleanup failure") as caught:
+        with run_case_budget(out, binding, clock) as budget:
+            budget.begin("lstm32-f1", 360)
+            runner.run_case_worker(
+                arrays, identity, {"base": True}, binding, "lstm32", 1, out,
+                budget, tmp_path / "tf.exe",
+            )
+    assert not captured["scratch"].exists()
+    assert list(out.glob("scratch-*")) == []
+    diagnostics = caught.value.fd003_failure_diagnostics
+    assert set(diagnostics) == runner.FAILURE_DIAGNOSTIC_FIELDS
+    assert diagnostics["stage_source"] == "coordinator"
+    assert diagnostics["stage"] == "supervisor_controls"
+    assert diagnostics["error_type"] == "RuntimeError"
+    assert diagnostics["message"] == "Worker deadline/resource/cleanup failure"
+    assert diagnostics["message_truncated"] is False
+    assert diagnostics["worker_diagnostic"] == expected_status
+    assert diagnostics["coordinator"] == {
+        "stage": "supervisor_controls",
+        "error_type": "RuntimeError",
+        "message": "Worker deadline/resource/cleanup failure",
+        "message_truncated": False,
+    }
+    supervisor_summary = diagnostics["supervisor"]
+    assert set(supervisor_summary) == set(runner.SUPERVISOR_FIELDS)
+    assert supervisor_summary["exit_code"] == 1
+    assert supervisor_summary["timed_out"] is False
+    assert supervisor_summary["wall_seconds"] == 2.5
+    assert supervisor_summary["timeout_seconds"] == 360
+    assert supervisor_summary["peak_job_commit_bytes"] == 777
+    assert supervisor_summary["allowed_logical_cpus"] == 4
+    assert supervisor_summary["cpu_thread_limit"] == 4
+    assert supervisor_summary["affinity_mask"] == 15
+    assert supervisor_summary["total_job_processes"] == 3
+    assert supervisor_summary["active_processes_after_cleanup"] == 0
+    assert supervisor_summary["job_cpu_seconds"] == 1.25
+    assert supervisor_summary["memory_enforcement"] == "monitoring-only"
+
+
+def test_run_case_worker_prefers_sanitized_worker_diagnostic_and_supervisor_fields(
+    tmp_path, monkeypatch,
+):
+    from reliabilityml import evaluation_supervisor as supervisor
+
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    arrays = base_arrays()
+    identity = make_identity()
+    binding = {"phase": "pilot"}
+    out = tmp_path / "phase-out"
+    out.mkdir()
+    clock = Clock()
+    captured = {}
+
+    def fake_supervise(command, *, cwd, environment, timeout, threads):
+        scratch = Path(cwd)
+        captured["scratch"] = scratch
+        raw_message = "DLL load failed at C:\\Users\\Secret User\\tf\\_pywrap.dll token=abc123 "
+        raw_message += "z" * (runner.MAX_ERROR_MESSAGE_CHARS - len(raw_message))
+        legacy.atomic_json(scratch / "worker-error.json", {
+            "schema_version": 1, "status": "ERROR", "stage": "tensorflow_import",
+            "error_type": "ImportError",
+            "message": raw_message,
+            "message_truncated": True,
+        })
+        return resource(
+            cap=360, exit_code=1, wall_seconds=4.25,
+            peak_job_commit_bytes=999999, affinity_mask=7,
+            total_job_processes=4, job_cpu_seconds=2.5,
+            active_processes_after_cleanup=0,
+        )
+
+    monkeypatch.setattr(supervisor, "supervise", fake_supervise)
+    with pytest.raises(RuntimeError, match="Worker deadline/resource/cleanup failure") as caught:
+        with run_case_budget(out, binding, clock) as budget:
+            budget.begin("lstm32-f1", 360)
+            runner.run_case_worker(
+                arrays, identity, {"base": True}, binding, "lstm32", 1, out,
+                budget, tmp_path / "tf.exe",
+            )
+    assert not captured["scratch"].exists()
+    diagnostics = caught.value.fd003_failure_diagnostics
+    assert set(diagnostics) == runner.FAILURE_DIAGNOSTIC_FIELDS
+    assert diagnostics["stage"] == "tensorflow_import"
+    assert diagnostics["stage_source"] == "worker"
+    assert diagnostics["error_type"] == "ImportError"
+    assert diagnostics["worker_diagnostic"] == "recorded"
+    assert diagnostics["message_truncated"] is True
+    assert len(diagnostics["message"]) <= runner.MAX_ERROR_MESSAGE_CHARS
+    assert diagnostics["message"].startswith("DLL load failed at <path>")
+    assert "Secret User" not in diagnostics["message"]
+    assert "abc123" not in diagnostics["message"]
+    assert "<redacted>" in diagnostics["message"]
+    assert diagnostics["coordinator"] == {
+        "stage": "supervisor_controls",
+        "error_type": "RuntimeError",
+        "message": "Worker deadline/resource/cleanup failure",
+        "message_truncated": False,
+    }
+    supervisor_summary = diagnostics["supervisor"]
+    assert supervisor_summary["exit_code"] == 1
+    assert supervisor_summary["wall_seconds"] == 4.25
+    assert supervisor_summary["peak_job_commit_bytes"] == 999999
+    assert supervisor_summary["affinity_mask"] == 7
+    assert supervisor_summary["total_job_processes"] == 4
+    assert supervisor_summary["job_cpu_seconds"] == 2.5
+    assert supervisor_summary["active_processes_after_cleanup"] == 0
+
+
+def test_run_persists_worker_failure_diagnostics_before_scratch_cleanup(
+    tmp_path, monkeypatch,
+):
+    from reliabilityml import evaluation_supervisor as supervisor
+
+    real_run_case_worker = runner.run_case_worker
+    state = install_run_harness(monkeypatch, tmp_path)
+    monkeypatch.setattr(runner, "run_case_worker", real_run_case_worker)
+    captured = {}
+
+    def fake_supervise(command, *, cwd, environment, timeout, threads):
+        scratch = Path(cwd)
+        captured["scratch"] = scratch
+        assert (scratch / "spec.json").is_file()
+        assert (scratch / "transfer.json").is_file()
+        raw_message = "DLL load failed C:\\Users\\Secret User\\pywrap.dll token=abc123 "
+        raw_message += "z" * (runner.MAX_ERROR_MESSAGE_CHARS - len(raw_message))
+        legacy.atomic_json(scratch / "worker-error.json", {
+            "schema_version": 1, "status": "ERROR", "stage": "tensorflow_import",
+            "error_type": "ImportError",
+            "message": raw_message,
+            "message_truncated": True,
+        })
+        return resource(
+            cap=360, exit_code=1, wall_seconds=3.5,
+            peak_job_commit_bytes=555, affinity_mask=15,
+            total_job_processes=2, job_cpu_seconds=1.5,
+        )
+
+    monkeypatch.setattr(supervisor, "supervise", fake_supervise)
+    with pytest.raises(RuntimeError, match="Case failed; no automatic retry"):
+        runner.run(state["source"], "pilot", execute_authorized=True, create=True)
+    out, claim, _ = runner.paths("pilot")
+    assert captured["scratch"].exists() is False
+    assert list(out.glob("scratch-*")) == []
+    assert claim.is_file()
+    report_path = out / "lstm32-f1.json"
+    report = json.loads(report_path.read_text())
+    assert report["status"] == "FAIL"
+    assert report["error_category"] == "worker_or_protocol_failure"
+    assert report["error_type"] == "RuntimeError"
+    diagnostics = report["failure_diagnostics"]
+    assert set(diagnostics) == runner.FAILURE_DIAGNOSTIC_FIELDS
+    assert diagnostics["stage"] == "tensorflow_import"
+    assert diagnostics["stage_source"] == "worker"
+    assert diagnostics["error_type"] == "ImportError"
+    assert diagnostics["worker_diagnostic"] == "recorded"
+    assert diagnostics["message_truncated"] is True
+    assert len(diagnostics["message"]) <= runner.MAX_ERROR_MESSAGE_CHARS
+    assert diagnostics["message"].startswith("DLL load failed <path>")
+    assert "Secret User" not in report_path.read_text()
+    assert "abc123" not in report_path.read_text()
+    assert diagnostics["supervisor"]["exit_code"] == 1
+    assert diagnostics["supervisor"]["wall_seconds"] == 3.5
+    assert diagnostics["supervisor"]["peak_job_commit_bytes"] == 555
+    assert diagnostics["supervisor"]["active_processes_after_cleanup"] == 0
+    assert len(json.dumps(diagnostics)) <= 4096
+
+
+def test_startup_probe_child_imports_cpu_tensorflow_and_rechecks_resources(
+    tmp_path, monkeypatch,
+):
+    config = runner.load_config()
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    monkeypatch.setattr(runner, "runtime", lambda profile: dict(config[profile + "_runtime"]))
+    monkeypatch.setattr(
+        runner.shutil, "disk_usage",
+        lambda path: SimpleNamespace(free=config["minimum_disk_free_bytes"] + 1024),
+    )
+    tf, calls = make_probe_tf()
+    output = tmp_path / "probe-result.json"
+    rc = runner.startup_probe_child(
+        output, tf_module=tf,
+        preflight_func=lambda c: valid_probe_hardware(c),
+    )
+    assert rc == 0
+    payload = json.loads(output.read_text())
+    assert payload == probe_payload(config)
+    assert set(payload) == runner.PROBE_RESULT_FIELDS
+    assert payload["status"] == "PASS" and payload["failure"] is None
+    assert payload["post_import"] == valid_post_import(config)
+    assert payload["post_import"]["available_ram_bytes"] == config["minimum_available_ram_bytes"]
+    calls["set_visible"].assert_called_once_with([], "GPU")
+    calls["set_intra"].assert_called_once_with(4)
+    calls["set_inter"].assert_called_once_with(1)
+    calls["determinism"].assert_called_once_with()
+    assert calls["get_visible"].call_count == 2
+    assert all(call.args == ("GPU",) for call in calls["get_visible"].call_args_list)
+    assert not (tmp_path / "probe-result.json.pending").exists()
+
+
+@pytest.mark.parametrize(
+    "mode,expected_reason",
+    [
+        ("ram_low", "probe_post_import_low_available_ram"),
+        ("cpu_unknown", "probe_post_import_cpu_pressure_or_unknown"),
+        ("memory_high", "probe_post_import_memory_pressure"),
+        ("cpus_zero", "probe_post_import_no_available_cpu"),
+        ("disk_low", "probe_post_import_insufficient_disk"),
+        ("preflight_blocked", "probe_post_import_preflight_blocked"),
+        ("invalid_readings", "probe_post_import_invalid_readings"),
+    ],
+)
+def test_startup_probe_child_post_import_reading_gates_fail_closed(
+    mode, expected_reason, tmp_path, monkeypatch,
+):
+    config = runner.load_config()
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    monkeypatch.setattr(runner, "runtime", lambda profile: dict(config[profile + "_runtime"]))
+    disk_free = config["minimum_disk_free_bytes"] + 1024
+    if mode == "disk_low":
+        disk_free = config["minimum_disk_free_bytes"] - 1
+    monkeypatch.setattr(runner.shutil, "disk_usage", lambda path: SimpleNamespace(free=disk_free))
+    hardware = valid_probe_hardware(config)
+    if mode == "ram_low":
+        hardware["available_ram_bytes"] = config["minimum_available_ram_bytes"] - 1
+    elif mode == "cpu_unknown":
+        hardware["cpu_busy_percent"] = None
+    elif mode == "memory_high":
+        hardware["memory_load_percent"] = config["maximum_memory_load_percent"]
+    elif mode == "cpus_zero":
+        hardware["available_logical_cpus"] = 0
+    elif mode == "preflight_blocked":
+        hardware.update(execution_ready=False, stop_reasons=["low_available_ram"])
+    elif mode == "invalid_readings":
+        hardware["available_ram_bytes"] = "not-a-number"
+    tf, _ = make_probe_tf()
+    output = tmp_path / "probe-result.json"
+    rc = runner.startup_probe_child(
+        output, tf_module=tf, preflight_func=lambda c: dict(hardware),
+    )
+    assert rc == 1
+    payload = json.loads(output.read_text())
+    assert set(payload) == runner.PROBE_RESULT_FIELDS
+    assert payload["status"] == "FAIL"
+    assert payload["cpu_build"] is None and payload["visible_gpu_count"] is None
+    assert payload["tensorflow_runtime"] is None
+    assert payload["failure"]["stage"] == "post_import_resources"
+    assert payload["failure"]["error_type"] == "RuntimeError"
+    assert expected_reason in payload["failure"]["message"]
+    assert isinstance(payload["post_import"], dict)
+    assert payload["post_import"]["report_ready"] is (hardware["execution_ready"] is True)
+    if mode == "memory_high":
+        assert payload["post_import"]["memory_load_percent"] == config["maximum_memory_load_percent"]
+    if mode == "ram_low":
+        assert payload["post_import"]["available_ram_bytes"] == config["minimum_available_ram_bytes"] - 1
+    assert not (tmp_path / "probe-result.json.pending").exists()
+
+
+@pytest.mark.parametrize(
+    "mode,expected_stage,expected_type",
+    [
+        ("gpu_env", "tensorflow_import", "RuntimeError"),
+        ("cuda_build", "gpu_isolation", "RuntimeError"),
+        ("visible_gpu", "gpu_isolation", "RuntimeError"),
+        ("invalid_report", "post_import_resources", "RuntimeError"),
+        ("import_failure", "tensorflow_import", "ModuleNotFoundError"),
+        ("sanitized_failure", "post_import_resources", "RuntimeError"),
+    ],
+)
+def test_startup_probe_child_import_isolation_and_invalid_reports_fail_closed(
+    mode, expected_stage, expected_type, tmp_path, monkeypatch,
+):
+    config = runner.load_config()
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "0" if mode == "gpu_env" else "-1")
+    monkeypatch.setattr(runner, "runtime", lambda profile: dict(config[profile + "_runtime"]))
+    monkeypatch.setattr(
+        runner.shutil, "disk_usage",
+        lambda path: SimpleNamespace(free=config["minimum_disk_free_bytes"] + 1024),
+    )
+    output = tmp_path / "probe-result.json"
+    calls = None
+    if mode == "import_failure":
+        monkeypatch.setitem(sys.modules, "tensorflow", None)
+        rc = runner.startup_probe_child(output)
+    else:
+        tf, calls = make_probe_tf(
+            cuda_build=(mode == "cuda_build"),
+            visible_gpu=("GPU:0",) if mode == "visible_gpu" else (),
+        )
+        preflight_func = lambda c: valid_probe_hardware(c)
+        if mode == "invalid_report":
+            preflight_func = lambda c: None
+        elif mode == "sanitized_failure":
+            def preflight_func(c):
+                raise RuntimeError(
+                    "probe read failed at C:\\Users\\Secret User\\hw.py token=abc123 "
+                    + "z" * 400
+                )
+        rc = runner.startup_probe_child(
+            output, tf_module=tf, preflight_func=preflight_func,
+        )
+    assert rc == 1
+    payload = json.loads(output.read_text())
+    assert payload["status"] == "FAIL"
+    assert payload["failure"]["stage"] == expected_stage
+    if mode == "import_failure":
+        assert payload["failure"]["error_type"] in ("ModuleNotFoundError", "ImportError")
+        assert "tensorflow" in payload["failure"]["message"]
+    else:
+        assert payload["failure"]["error_type"] == expected_type
+    if mode == "gpu_env":
+        assert "GPU must be disabled before TensorFlow import" in payload["failure"]["message"]
+        calls["set_visible"].assert_not_called()
+    elif mode == "cuda_build":
+        assert "CPU-only TensorFlow build required" in payload["failure"]["message"]
+        calls["set_visible"].assert_not_called()
+    elif mode == "visible_gpu":
+        assert "Unexpected GPU visibility" in payload["failure"]["message"]
+        calls["set_visible"].assert_called_once_with([], "GPU")
+        calls["get_visible"].assert_called_once_with("GPU")
+    elif mode == "invalid_report":
+        assert "Invalid post-import hardware report" in payload["failure"]["message"]
+        assert payload["post_import"] is None
+    elif mode == "sanitized_failure":
+        assert payload["failure"]["message_truncated"] is True
+        message = payload["failure"]["message"]
+        assert len(message) <= runner.MAX_ERROR_MESSAGE_CHARS
+        assert message.startswith("probe read failed at <path>")
+        assert "Secret User" not in message and "abc123" not in message
+        assert "C:\\" not in message
+        assert payload["post_import"] is None
+    assert not (tmp_path / "probe-result.json.pending").exists()
+
+
+def test_startup_probe_runs_supervised_cpu_isolation_with_bounded_timeout(
+    tmp_path, monkeypatch,
+):
+    from reliabilityml import evaluation_supervisor as supervisor
+
+    config = runner.load_config()
+    seen = {}
+
+    def fake_supervise(command, *, cwd, environment, timeout, threads):
+        seen.update(
+            command=command, cwd=Path(cwd), environment=dict(environment),
+            timeout=timeout, threads=threads,
+        )
+        assert Path(cwd).is_dir()
+        legacy.atomic_json(Path(cwd) / "probe-result.json", probe_payload(config))
+        return resource(
+            cap=timeout, wall_seconds=1.5, affinity_mask=15,
+            total_job_processes=2, job_cpu_seconds=0.5,
+        )
+
+    monkeypatch.setattr(supervisor, "supervise", fake_supervise)
+    interpreter = tmp_path / "python.exe"
+    result = runner.startup_probe(interpreter)
+    assert result["status"] == "PASS" and result["execution_ready"] is True
+    assert result["executed"] is True and result["stop_reasons"] == []
+    assert result["timeout_seconds"] == runner.PROBE_TIMEOUT_SECONDS
+    assert result["post_import"] == valid_post_import(config)
+    assert result["failure"] is None
+    assert seen["timeout"] == runner.PROBE_TIMEOUT_SECONDS
+    assert seen["threads"] == 4
+    assert seen["command"][0] == str(interpreter)
+    assert seen["command"][1:3] == ["-B", "-c"]
+    assert "startup_probe_child" in seen["command"][3]
+    assert seen["command"][4] == str(seen["cwd"] / "probe-result.json")
+    assert not seen["cwd"].exists()
+    env = seen["environment"]
+    assert env["CUDA_VISIBLE_DEVICES"] == env["HIP_VISIBLE_DEVICES"] == env["ROCR_VISIBLE_DEVICES"] == "-1"
+    assert env["TF_NUM_INTRAOP_THREADS"] == "4" and env["TF_NUM_INTEROP_THREADS"] == "1"
+    assert env["TF_DETERMINISTIC_OPS"] == "1" and env["PYTHONHASHSEED"] == "42"
+    assert env["OMP_NUM_THREADS"] == env["OPENBLAS_NUM_THREADS"] == "4"
+    assert env["TEMP"] == str(seen["cwd"]) and env["TMP"] == str(seen["cwd"])
+    assert env["PYTHONPATH"] == str(runner.ROOT / "src")
+    resources = result["resources"]
+    assert set(resources) == set(runner.SUPERVISOR_FIELDS)
+    assert resources["exit_code"] == 0 and resources["timed_out"] is False
+    assert resources["wall_seconds"] == 1.5
+    assert resources["timeout_seconds"] == runner.PROBE_TIMEOUT_SECONDS
+    assert resources["peak_job_commit_bytes"] == 123456
+    assert resources["allowed_logical_cpus"] == 4
+    assert resources["cpu_thread_limit"] == 4
+    assert resources["affinity_mask"] == 15
+    assert resources["total_job_processes"] == 2
+    assert resources["active_processes_after_cleanup"] == 0
+    assert resources["job_cpu_seconds"] == 0.5
+    assert resources["memory_enforcement"] == "monitoring-only"
+
+
+@pytest.mark.parametrize(
+    "mode",
+    ["child_fail", "timeout", "exit_code", "invalid_result", "descendants", "post_import_low_ram"],
+)
+def test_startup_probe_failures_fail_closed_and_preserve_supervisor_fields(
+    mode, tmp_path, monkeypatch,
+):
+    from reliabilityml import evaluation_supervisor as supervisor
+
+    config = runner.load_config()
+    seen = {}
+    child_failure = {
+        "stage": "tensorflow_import", "error_type": "ImportError",
+        "message": "DLL load failed", "message_truncated": False,
+    }
+
+    def fake_supervise(command, *, cwd, environment, timeout, threads):
+        seen["cwd"] = Path(cwd)
+        path = Path(cwd) / "probe-result.json"
+        if mode == "child_fail":
+            legacy.atomic_json(path, probe_payload(
+                config, status="FAIL", failure=child_failure,
+                post_import=valid_post_import(config),
+            ))
+            return resource(cap=timeout, exit_code=1)
+        if mode == "invalid_result":
+            payload = probe_payload(config)
+            payload["extra"] = "unverified"
+            legacy.atomic_json(path, payload)
+            return resource(cap=timeout)
+        if mode == "descendants":
+            legacy.atomic_json(path, probe_payload(config))
+            return resource(cap=timeout, active_processes_after_cleanup=1)
+        if mode == "post_import_low_ram":
+            low = valid_post_import(config)
+            low["available_ram_bytes"] = config["minimum_available_ram_bytes"] - 1
+            legacy.atomic_json(path, probe_payload(config, post_import=low))
+            return resource(cap=timeout)
+        if mode == "timeout":
+            return resource(
+                cap=timeout, timed_out=True, exit_code=259, wall_seconds=60.1,
+            )
+        return resource(cap=timeout, exit_code=2)
+
+    monkeypatch.setattr(supervisor, "supervise", fake_supervise)
+    result = runner.startup_probe(tmp_path / "python.exe")
+    assert not seen["cwd"].exists()
+    assert result["status"] == "FAIL" and result["execution_ready"] is False
+    assert result["resources"]["timeout_seconds"] == runner.PROBE_TIMEOUT_SECONDS
+    if mode == "child_fail":
+        assert "tensorflow_startup_probe_failed" in result["stop_reasons"]
+        assert "tensorflow_startup_probe_exit_code" in result["stop_reasons"]
+        assert result["failure"] == child_failure
+        assert result["resources"]["exit_code"] == 1
+        assert result["post_import"] == valid_post_import(config)
+    elif mode == "timeout":
+        assert "tensorflow_startup_probe_timeout" in result["stop_reasons"]
+        assert "tensorflow_startup_probe_diagnostics_missing" in result["stop_reasons"]
+        assert result["failure"]["stage"] == "probe_controls"
+        assert result["failure"]["error_type"] == "RuntimeError"
+        assert "Worker" not in result["failure"]["message"]
+        assert result["resources"]["timed_out"] is True
+        assert result["resources"]["exit_code"] == 259
+        assert result["resources"]["wall_seconds"] == 60.1
+    elif mode == "exit_code":
+        assert "tensorflow_startup_probe_exit_code" in result["stop_reasons"]
+        assert "tensorflow_startup_probe_diagnostics_missing" in result["stop_reasons"]
+        assert result["failure"]["stage"] == "probe_controls"
+        assert result["resources"]["exit_code"] == 2
+    elif mode == "invalid_result":
+        assert "tensorflow_startup_probe_diagnostics_invalid" in result["stop_reasons"]
+        assert result["failure"]["stage"] == "probe_result"
+        assert result["failure"]["error_type"] == "RuntimeError"
+        assert result["failure"]["message"] == "Startup probe result invalid"
+        assert result["resources"]["exit_code"] == 0
+    elif mode == "descendants":
+        assert "tensorflow_startup_probe_descendants_active" in result["stop_reasons"]
+        assert result["failure"]["stage"] == "probe_controls"
+        assert result["resources"]["active_processes_after_cleanup"] == 1
+    else:
+        assert "probe_post_import_low_available_ram" in result["stop_reasons"]
+        assert result["failure"]["stage"] == "post_import_resources"
+        assert result["failure"]["error_type"] == "RuntimeError"
+        assert result["post_import"]["available_ram_bytes"] == (
+            config["minimum_available_ram_bytes"] - 1
+        )
+
+
+def test_startup_probe_supervisor_exception_is_sanitized(tmp_path, monkeypatch):
+    from reliabilityml import evaluation_supervisor as supervisor
+
+    seen = {}
+
+    def failing_supervise(command, *, cwd, environment, timeout, threads):
+        seen["cwd"] = Path(cwd)
+        raise RuntimeError(
+            "launch failed C:\\Users\\Secret User\\bin\\python.exe token=abc123 " + "z" * 400
+        )
+
+    monkeypatch.setattr(supervisor, "supervise", failing_supervise)
+    result = runner.startup_probe(tmp_path / "python.exe")
+    assert not seen["cwd"].exists()
+    assert result["status"] == "FAIL" and result["execution_ready"] is False
+    assert result["stop_reasons"] == ["tensorflow_startup_probe_failed"]
+    assert result["resources"] is None and result["post_import"] is None
+    assert result["failure"]["stage"] == "probe_controls"
+    assert result["failure"]["error_type"] == "RuntimeError"
+    assert result["failure"]["message_truncated"] is True
+    message = result["failure"]["message"]
+    assert len(message) <= runner.MAX_ERROR_MESSAGE_CHARS
+    assert message.startswith("launch failed <path>")
+    assert "C:\\" not in message and "Secret User" not in message and "abc123" not in message
+
+
+def test_startup_probe_cleanup_failure_fails_closed(tmp_path, monkeypatch):
+    from reliabilityml import evaluation_supervisor as supervisor
+
+    config = runner.load_config()
+    real_td = tempfile.TemporaryDirectory
+    created = {}
+
+    class BadCleanupDirectory:
+        def __init__(self, *args, **kwargs):
+            self.inner = real_td(*args, **kwargs)
+            self.name = self.inner.name
+            created["inner"] = self.inner
+
+        def cleanup(self):
+            raise OSError("cleanup failed at C:\\Users\\Secret User\\probe\\scratch token=abc123")
+
+    monkeypatch.setattr(runner.tempfile, "TemporaryDirectory", BadCleanupDirectory)
+    monkeypatch.setattr(
+        supervisor, "supervise",
+        lambda command, *, cwd, environment, timeout, threads: (
+            legacy.atomic_json(Path(cwd) / "probe-result.json", probe_payload(config))
+            or resource(cap=timeout)
+        ),
+    )
+    try:
+        result = runner.startup_probe(tmp_path / "python.exe")
+    finally:
+        created["inner"].cleanup()
+    assert result["status"] == "FAIL" and result["execution_ready"] is False
+    assert "tensorflow_startup_probe_cleanup_failed" in result["stop_reasons"]
+    assert result["failure"]["stage"] == "probe_cleanup"
+    assert result["failure"]["error_type"] == "OSError"
+    message = result["failure"]["message"]
+    assert "C:\\" not in message and "Secret User" not in message and "abc123" not in message
+    assert len(message) <= runner.MAX_ERROR_MESSAGE_CHARS
