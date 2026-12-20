@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "dataset": "NASA C-MAPSS FD003",
+  "source": "https://data.nasa.gov/dataset/cmapss-jet-engine-simulated-data",
+  "source_verification": "Local CMAPSSData.zip verified read-only by whole-archive SHA-256 and FD003 member SHA-256; archive download chain is not authenticated. The original datasets were never modified.",
+  "source_artifact": {
+    "label": "CMAPSSData.zip",
+    "sha256": "74bef434a34db25c7bf72e668ea4cd52afe5f2cf8e44367c55a82bfd91a5a34f",
+    "provenance": "Local archive read-only; original download chain not authenticated."
+  },
+  "files": {
+    "train_FD003.txt": {
+      "sha256": "2abbe9968cc5e8eb091980f51b20f62bb4127336d3482cb52071d53bf23329e2",
+      "rows": 24720,
+      "columns": 26,
+      "engines": 100,
+      "minimum_engine_cycles": 145,
+      "maximum_engine_cycles": 525
+    },
+    "test_FD003.txt": {
+      "sha256": "299babd63c8d987cef079c4a425429f33b3a34797d803bbe2ad48c29dbd0d790",
+      "rows": 16596,
+      "columns": 26,
+      "engines": 100,
+      "minimum_engine_cycles": 38,
+      "maximum_engine_cycles": 475
+    },
+    "RUL_FD003.txt": {
+      "sha256": "df1e0566306b174a2de41c67a3e7a51877889598b78643fc3e5685259091b7cb",
+      "rows": 100,
+      "columns": 1,
+      "engines": 100
+    }
+  },
+  "history_columns": [
+    "unit_id",
+    "cycle",
+    "setting_1",
+    "setting_2",
+    "setting_3",
+    "sensor_1",
+    "sensor_2",
+    "sensor_3",
+    "sensor_4",
+    "sensor_5",
+    "sensor_6",
+    "sensor_7",
+    "sensor_8",
+    "sensor_9",
+    "sensor_10",
+    "sensor_11",
+    "sensor_12",
+    "sensor_13",
+    "sensor_14",
+    "sensor_15",
+    "sensor_16",
+    "sensor_17",
+    "sensor_18",
+    "sensor_19",
+    "sensor_20",
+    "sensor_21"
+  ],
+  "internal_engine_column": "unit_id renamed to engine_id",
+  "schema_checks": [
+    "headerless whitespace-delimited numeric columns",
+    "all values finite",
+    "engine IDs 1..100 in each separate namespace",
+    "positive integral cycles, unique and consecutive from 1 per engine",
+    "100 finite nonnegative integral official endpoint answers in engine ID order"
+  ],
+  "target": {
+    "units": "operating cycles",
+    "cap": null,
+    "training": "engine final recorded cycle minus observed cycle",
+    "official_test": "RUL_FD003.txt row i labels test engine i at its last observed cycle",
+    "earlier_test_cycles": "not scored by this protocol",
+    "features_exclude": [
+      "rul",
+      "actual_rul",
+      "failure_cycle",
+      "final_cycle",
+      "future observations"
+    ]
+  },
+  "feature_protocol": {
+    "candidate_channels": [
+      "cycle",
+      "setting_1",
+      "setting_2",
+      "setting_3",
+      "sensor_1",
+      "sensor_2",
+      "sensor_3",
+      "sensor_4",
+      "sensor_5",
+      "sensor_6",
+      "sensor_7",
+      "sensor_8",
+      "sensor_9",
+      "sensor_10",
+      "sensor_11",
+      "sensor_12",
+      "sensor_13",
+      "sensor_14",
+      "sensor_15",
+      "sensor_16",
+      "sensor_17",
+      "sensor_18",
+      "sensor_19",
+      "sensor_20",
+      "sensor_21"
+    ],
+    "selection": "Each outer training fold independently selects candidate channels from fit-fold observations only: retain finite numeric channels with max-min > 1e-12; drop fold-constant channels. RF tabular columns are the selected channels plus trailing five-cycle mean and std per selected sensor. Check-fold data and outer labels are never consulted.",
+    "fd001_difference": "FD003 must not reuse the FD001 48-feature whitelist: FD001 omitted sensor_1, sensor_5, sensor_10, sensor_16, sensor_18 and sensor_19, while FD003 has variable sensor_1, sensor_5 and sensor_10 and constant sensor_16, sensor_18, sensor_19 plus constant setting_3. Each fold selects channels from its own fit observations only."
+  },
+  "exposure": "FD003 is used here only for protocol design, schema/hash verification and future within-FD003 engine-grouped CV. Official-test labels are not used to select features or tune models; cross-dataset transfer is a separate future protocol, not part of this evaluation.",
+  "provenance": {
+    "protocol": "fd003-evaluation-v1",
+    "generator": "scripts/freeze_fd003_evaluation.py",
+    "source_archive_sha256": "74bef434a34db25c7bf72e668ea4cd52afe5f2cf8e44367c55a82bfd91a5a34f",
+    "source_archive_note": "Local CMAPSSData.zip read-only; download chain not authenticated.",
+    "source_hash_encoding": "SHA-256 of UTF-8 source text with LF newlines",
+    "source_sha256": {
+      "src/reliabilityml/fd003_foundation.py": "bf90c9315f9b568102ba5647ae555c2ad02359a33fdecca51bd9d404a8ca1370",
+      "scripts/freeze_fd003_evaluation.py": "c963f2cf8333ff7cf77588f4f16bc40fc1af79ffa93c188fd20e887cd1076343",
+      "src/reliabilityml/evaluation.py": "7e68e8a7410a1a091d79bc980d547dd9848c9b434229db8ca57e4f751ad4bbf5",
+      "src/reliabilityml/evaluation_metrics.py": "5f351e6790f8b8db1752022240d193ee7765bfac3cae50019ac3c6800fb4ecdb",
+      "src/reliabilityml/evaluation_supervisor.py": "5405eed98dfaf946ab60479f0e15acf2b22603bbbcdff6033c1e34b427741185"
+    },
+    "runtime": {
+      "python": "3.11.17",
+      "numpy": "2.4.6",
+      "pandas": "3.0.6",
+      "scikit-learn": "1.9.1"
+    },
+    "raw_data": "Supplied read-only source; no absolute path or raw data stored",
+    "nested_checksum_encoding": "SHA-256 of sorted-key compact ASCII JSON, no newline"
+  }
+}

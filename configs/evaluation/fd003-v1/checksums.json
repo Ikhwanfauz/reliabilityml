@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "encoding": "SHA-256 of ASCII artifact text with LF newlines, including final LF; CRLF checkout normalization is allowed",
+  "files": {
+    "dataset.json": "a83a1120c0050f0477394c070501bfa5da76459827ec9ce10a43dd37f0571615",
+    "splits.json": "4939a7d3d3057c5eb64b71f2f892e9deaeaedad6a9aa04f6d5339e11745d84a9",
+    "endpoints.json": "a3720960f3fb6b388941cb3feff295ac131e8d862ac6d6749529ad053f3c2008"
+  }
+}

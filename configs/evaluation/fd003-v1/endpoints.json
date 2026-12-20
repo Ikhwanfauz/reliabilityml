@@ -1,0 +1,1055 @@
+{
+  "schema_version": 1,
+  "dataset": "FD003",
+  "seed": 42,
+  "minimum_simulated_cycle": 30,
+  "simulated_algorithm": "select_observation_rows(seed=42, minimum_cycle=30) applied per frozen fold check-engine set; one deterministic endpoint per check engine. Official test uses the final observed cycle per test engine; no test labels are embedded.",
+  "context_rule": "Identical frozen engine/cycle endpoints are shared by RF and both neural families within each fold; no model-specific filtering or resampling.",
+  "common_30_cycle_rule": "All endpoints have complete causal same-engine windows [cycle-29, cycle]. All training representations use only rows with cycle >= 30, including terminal training rows.",
+  "feature_rule": "Each outer training fold independently selects candidate channels from fit-fold observations only: retain finite numeric channels with max-min > 1e-12; drop fold-constant channels. RF tabular columns are the selected channels plus trailing five-cycle mean and std per selected sensor. Check-fold data and outer labels are never consulted.",
+  "prediction_postprocessing": "Report raw metrics and zero-clipped metrics (clip predictions at zero) for the identical frozen endpoints; metrics never clip implicitly.",
+  "contexts": {
+    "cv_fold_1": {
+      "dataset_partition": "train",
+      "count": 34,
+      "common_30_cycle_count": 34,
+      "endpoints": [
+        {
+          "engine_id": 1,
+          "cycle": 50,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 3,
+          "cycle": 178,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 5,
+          "cycle": 149,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 8,
+          "cycle": 134,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 19,
+          "cycle": 116,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 22,
+          "cycle": 169,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 25,
+          "cycle": 44,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 26,
+          "cycle": 178,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 27,
+          "cycle": 88,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 28,
+          "cycle": 46,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 29,
+          "cycle": 131,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 34,
+          "cycle": 448,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 38,
+          "cycle": 155,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 39,
+          "cycle": 226,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 43,
+          "cycle": 238,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 47,
+          "cycle": 217,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 51,
+          "cycle": 112,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 52,
+          "cycle": 54,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 53,
+          "cycle": 142,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 57,
+          "cycle": 113,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 58,
+          "cycle": 104,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 60,
+          "cycle": 89,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 62,
+          "cycle": 69,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 72,
+          "cycle": 217,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 77,
+          "cycle": 205,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 79,
+          "cycle": 117,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 80,
+          "cycle": 77,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 81,
+          "cycle": 290,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 82,
+          "cycle": 169,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 87,
+          "cycle": 92,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 93,
+          "cycle": 93,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 95,
+          "cycle": 60,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 98,
+          "cycle": 55,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 100,
+          "cycle": 97,
+          "eligible_30_cycle_window": true
+        }
+      ],
+      "endpoints_sha256": "c5ca37aef5ff56203b20196900064a949121e90fc0b3bbf9b9a801dd33c884ea",
+      "common_30_cycle_keys_sha256": "5841c046263ff39a8c89a53497d6b461673dc1a10b01dc10792b5dc557dd54e8",
+      "common_training_window_rows": 14902,
+      "common_training_window_keys_sha256": "7a2f3dec71b287b8cf964c8c479e8a6397dd8bb81f35144e445427dde7c34f3e"
+    },
+    "cv_fold_2": {
+      "dataset_partition": "train",
+      "count": 33,
+      "common_30_cycle_count": 33,
+      "endpoints": [
+        {
+          "engine_id": 2,
+          "cycle": 49,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 4,
+          "cycle": 217,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 6,
+          "cycle": 192,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 10,
+          "cycle": 227,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 11,
+          "cycle": 102,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 16,
+          "cycle": 299,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 18,
+          "cycle": 65,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 21,
+          "cycle": 162,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 24,
+          "cycle": 123,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 30,
+          "cycle": 47,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 33,
+          "cycle": 135,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 40,
+          "cycle": 184,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 41,
+          "cycle": 224,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 44,
+          "cycle": 144,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 46,
+          "cycle": 154,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 49,
+          "cycle": 207,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 56,
+          "cycle": 114,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 61,
+          "cycle": 51,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 63,
+          "cycle": 198,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 64,
+          "cycle": 104,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 69,
+          "cycle": 100,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 70,
+          "cycle": 82,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 71,
+          "cycle": 99,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 74,
+          "cycle": 181,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 76,
+          "cycle": 126,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 84,
+          "cycle": 156,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 85,
+          "cycle": 124,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 88,
+          "cycle": 270,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 90,
+          "cycle": 112,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 92,
+          "cycle": 86,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 94,
+          "cycle": 193,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 96,
+          "cycle": 134,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 97,
+          "cycle": 52,
+          "eligible_30_cycle_window": true
+        }
+      ],
+      "endpoints_sha256": "78c33475c615fefadbd4171573a98ca86daca1cc3058753bdba2da36e3d5c39a",
+      "common_30_cycle_keys_sha256": "89a8889651fd9ae36addfb451a246b0ef081f6147e9ce1c7a55d43bc9ba782f2",
+      "common_training_window_rows": 13991,
+      "common_training_window_keys_sha256": "3c0944b75bb320a92ee0549883bea509f5e98966785a8c8e56ed0e16e6fb3730"
+    },
+    "cv_fold_3": {
+      "dataset_partition": "train",
+      "count": 33,
+      "common_30_cycle_count": 33,
+      "endpoints": [
+        {
+          "engine_id": 7,
+          "cycle": 65,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 9,
+          "cycle": 321,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 12,
+          "cycle": 121,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 13,
+          "cycle": 98,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 14,
+          "cycle": 106,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 15,
+          "cycle": 177,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 17,
+          "cycle": 54,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 20,
+          "cycle": 244,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 23,
+          "cycle": 63,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 31,
+          "cycle": 44,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 32,
+          "cycle": 113,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 35,
+          "cycle": 226,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 36,
+          "cycle": 246,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 37,
+          "cycle": 253,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 42,
+          "cycle": 146,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 45,
+          "cycle": 167,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 48,
+          "cycle": 103,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 50,
+          "cycle": 46,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 54,
+          "cycle": 167,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 55,
+          "cycle": 252,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 59,
+          "cycle": 164,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 65,
+          "cycle": 105,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 66,
+          "cycle": 54,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 67,
+          "cycle": 245,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 68,
+          "cycle": 163,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 73,
+          "cycle": 149,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 75,
+          "cycle": 122,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 78,
+          "cycle": 187,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 83,
+          "cycle": 112,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 86,
+          "cycle": 167,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 89,
+          "cycle": 109,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 91,
+          "cycle": 58,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 99,
+          "cycle": 40,
+          "eligible_30_cycle_window": true
+        }
+      ],
+      "endpoints_sha256": "81c906725aca0dcb80da3617804250fb896563755f9a3dada33807c70016208a",
+      "common_30_cycle_keys_sha256": "07fdc0baa3d6669131321a0388042607a90a7f423f4daf656a192e3bc46bf5ba",
+      "common_training_window_rows": 14747,
+      "common_training_window_keys_sha256": "cafa3e07e8ccf8cbe6ae998bc2c168c0af0d860fd0210dbda344d7e71042345a"
+    },
+    "official_test": {
+      "dataset_partition": "test",
+      "count": 100,
+      "common_30_cycle_count": 100,
+      "endpoints": [
+        {
+          "engine_id": 1,
+          "cycle": 233,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 2,
+          "cycle": 124,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 3,
+          "cycle": 234,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 4,
+          "cycle": 68,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 5,
+          "cycle": 138,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 6,
+          "cycle": 64,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 7,
+          "cycle": 158,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 8,
+          "cycle": 192,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 9,
+          "cycle": 238,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 10,
+          "cycle": 131,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 11,
+          "cycle": 103,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 12,
+          "cycle": 146,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 13,
+          "cycle": 65,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 14,
+          "cycle": 169,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 15,
+          "cycle": 112,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 16,
+          "cycle": 126,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 17,
+          "cycle": 230,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 18,
+          "cycle": 244,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 19,
+          "cycle": 115,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 20,
+          "cycle": 207,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 21,
+          "cycle": 263,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 22,
+          "cycle": 119,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 23,
+          "cycle": 405,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 24,
+          "cycle": 475,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 25,
+          "cycle": 169,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 26,
+          "cycle": 130,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 27,
+          "cycle": 104,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 28,
+          "cycle": 70,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 29,
+          "cycle": 89,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 30,
+          "cycle": 333,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 31,
+          "cycle": 152,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 32,
+          "cycle": 120,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 33,
+          "cycle": 180,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 34,
+          "cycle": 105,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 35,
+          "cycle": 144,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 36,
+          "cycle": 90,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 37,
+          "cycle": 47,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 38,
+          "cycle": 133,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 39,
+          "cycle": 310,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 40,
+          "cycle": 313,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 41,
+          "cycle": 101,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 42,
+          "cycle": 87,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 43,
+          "cycle": 133,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 44,
+          "cycle": 146,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 45,
+          "cycle": 88,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 46,
+          "cycle": 180,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 47,
+          "cycle": 56,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 48,
+          "cycle": 179,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 49,
+          "cycle": 211,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 50,
+          "cycle": 147,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 51,
+          "cycle": 118,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 52,
+          "cycle": 38,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 53,
+          "cycle": 108,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 54,
+          "cycle": 50,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 55,
+          "cycle": 203,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 56,
+          "cycle": 162,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 57,
+          "cycle": 158,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 58,
+          "cycle": 119,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 59,
+          "cycle": 149,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 60,
+          "cycle": 112,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 61,
+          "cycle": 78,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 62,
+          "cycle": 224,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 63,
+          "cycle": 137,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 64,
+          "cycle": 271,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 65,
+          "cycle": 79,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 66,
+          "cycle": 122,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 67,
+          "cycle": 186,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 68,
+          "cycle": 188,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 69,
+          "cycle": 105,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 70,
+          "cycle": 84,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 71,
+          "cycle": 367,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 72,
+          "cycle": 232,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 73,
+          "cycle": 109,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 74,
+          "cycle": 68,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 75,
+          "cycle": 191,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 76,
+          "cycle": 180,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 77,
+          "cycle": 381,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 78,
+          "cycle": 279,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 79,
+          "cycle": 170,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 80,
+          "cycle": 85,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 81,
+          "cycle": 155,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 82,
+          "cycle": 194,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 83,
+          "cycle": 168,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 84,
+          "cycle": 76,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 85,
+          "cycle": 118,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 86,
+          "cycle": 174,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 87,
+          "cycle": 218,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 88,
+          "cycle": 41,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 89,
+          "cycle": 120,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 90,
+          "cycle": 206,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 91,
+          "cycle": 56,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 92,
+          "cycle": 266,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 93,
+          "cycle": 158,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 94,
+          "cycle": 333,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 95,
+          "cycle": 213,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 96,
+          "cycle": 358,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 97,
+          "cycle": 95,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 98,
+          "cycle": 182,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 99,
+          "cycle": 289,
+          "eligible_30_cycle_window": true
+        },
+        {
+          "engine_id": 100,
+          "cycle": 247,
+          "eligible_30_cycle_window": true
+        }
+      ],
+      "endpoints_sha256": "58e59c9bb83142154a0955db9d7eb5470d86d82a1a1cb255c79413a836a6091b",
+      "common_30_cycle_keys_sha256": "d5c6d78d2458e2bde6b9914b4a62fef4be0cbd1f090146f78c0a59a3c84988c8"
+    }
+  }
+}

@@ -1,0 +1,1142 @@
+"""Frozen within-FD003 CPU comparison. Import/default CLI never fit or allocate.
+
+The coordinator alone reads FD003 and runs frozen-runtime/integrity checks.
+The TensorFlow worker receives bounded numeric arrays, never outer check labels.
+"""
+
+import argparse
+import hashlib
+from importlib.metadata import version
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from reliabilityml import ablation_runner as legacy
+from reliabilityml import fd003_foundation as foundation
+
+
+ROOT = Path(__file__).resolve().parents[2]
+CONFIG = ROOT / "configs/evaluation/fd003-dl-v1.json"
+CONFIG_ANCHOR = "676ce195df51031a516397d10359d26d65a3462ee8003b3b83a6a73665941c46"
+CASES = ("lstm32", "gru32", "rf-matched")
+SOURCE_FILES = (
+    "src/reliabilityml/fd003_runner.py",
+    "scripts/run_fd003_dl.py",
+    "src/reliabilityml/fd003_foundation.py",
+    "src/reliabilityml/ablation_runner.py",
+    "src/reliabilityml/evaluation_supervisor.py",
+    "src/reliabilityml/evaluation_metrics.py",
+)
+FROZEN_DIR = ROOT / "configs/evaluation/fd003-v1"
+
+
+def load_config():
+    value = json.loads(CONFIG.read_text())
+    if legacy.canonical_hash(value) != CONFIG_ANCHOR:
+        raise ValueError("Unapproved FD003 configuration")
+    return value
+
+
+def matrix(phase):
+    c = load_config()
+    if phase == "pilot":
+        return [
+            (case, 1, c["pilot_rf_worker_seconds"] if case == CASES[2] else c["pilot_neural_worker_seconds"])
+            for case in CASES
+        ]
+    if phase == "full":
+        return [
+            (case, fold, c["rf_worker_seconds"] if case == CASES[2] else c["neural_worker_seconds"])
+            for fold in c["folds"] for case in CASES
+        ]
+    raise ValueError("Unknown phase")
+
+
+def case_key(case, fold):
+    return f"{case}-f{fold}"
+
+
+class DLBudget(legacy.BatchBudget):
+    def limit(self):
+        return load_config()[self.binding["phase"] + "_budget_seconds"]
+
+    def _allowed_cases(self):
+        return {case_key(case, fold): cap for case, fold, cap in matrix(self.binding["phase"])}
+
+
+def paths(phase):
+    matrix(phase)
+    base = ROOT / "evidence"
+    name = "m02-d-fd003-v1-" + phase
+    # Shared execution lock prevents concurrent FD001/FD003 training.
+    result = (base / name, base / (name + ".claim.json"), base / "m02-b-execution.lock")
+    if any(p.resolve() != p or p.is_symlink() or not p.is_relative_to(ROOT) for p in result):
+        raise ValueError("Unsafe execution namespace")
+    return result
+
+
+def runtime(profile):
+    expected = load_config()[profile + "_runtime"]
+    return {
+        name: platform.python_version() if name == "python" else version(name)
+        for name in expected
+    }
+
+
+def tf_interpreter():
+    candidate = (Path(sys.prefix).parent / "reliabilityml-tf/python.exe").resolve()
+    if not candidate.is_file() or candidate.is_symlink():
+        raise RuntimeError("Existing reliabilityml-tf interpreter required; no installation fallback")
+    return candidate
+
+
+def inspect_tf_runtime(interpreter):
+    """Isolated metadata probe only: never imports TensorFlow or computes tensors."""
+    code = """import json,sys,pathlib,platform
+from importlib.metadata import version
+names=('tensorflow','keras','numpy','pandas','scikit-learn','threadpoolctl')
+values={n:version(n) for n in names}; values['python']=platform.python_version()
+build=pathlib.Path(sys.prefix)/'Lib/site-packages/tensorflow/python/platform/build_info.py'
+text=build.read_text()
+print(json.dumps({'runtime':values,'cpu_build':"('is_cuda_build', False)" in text}))
+"""
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", CUDA_VISIBLE_DEVICES="-1")
+    result = subprocess.run(
+        [str(interpreter), "-I", "-B", "-c", code], capture_output=True,
+        text=True, timeout=30, check=True, env=env,
+    )
+    info = json.loads(result.stdout)
+    if info != {"runtime": load_config()["tensorflow_runtime"], "cpu_build": True}:
+        raise ValueError("Unapproved TensorFlow runtime/build")
+    return info
+
+
+def static_integrity(binding):
+    """Worker proof of coordinator protocol; does not waive its runtime check."""
+    if binding["config_sha256"] != legacy.byte_hash(CONFIG):
+        raise ValueError("Configuration changed")
+    c = load_config()
+    for name, digest in binding["source_sha256"].items():
+        p = (ROOT / name).resolve()
+        if not p.is_relative_to(ROOT) or legacy.byte_hash(p) != digest:
+            raise ValueError("Source changed")
+    for name, digest in binding["frozen_file_sha256"].items():
+        p = (ROOT / "configs/evaluation/fd003-v1" / name).resolve()
+        if not p.is_relative_to(ROOT) or p.is_symlink() or legacy.byte_hash(p) != digest:
+            raise ValueError("Frozen FD003 artifact changed")
+    if binding["main_runtime"] != c["main_runtime"]:
+        raise ValueError("Coordinator runtime receipt mismatch")
+    frozen = foundation.load_frozen(c["frozen_checksums_sha256"])
+    dataset = frozen["dataset.json"]
+    if binding["dataset_sha256"] != dataset["files"]["train_FD003.txt"]["sha256"]:
+        raise ValueError("Training dataset receipt mismatch")
+
+
+def base_binding(interpreter):
+    legacy._frozen()  # Preserve and verify original FD001 frozen source integrity.
+    c = load_config()
+    if runtime("main") != c["main_runtime"]:
+        raise ValueError("Coordinator runtime mismatch")
+    tf_info = inspect_tf_runtime(interpreter)
+    frozen_values = foundation.load_frozen(c["frozen_checksums_sha256"])
+    dataset = frozen_values["dataset.json"]
+    frozen = ROOT / "configs/evaluation/fd003-v1"
+    return {
+        "protocol": "fd003-dl-v1",
+        "config_sha256": legacy.byte_hash(CONFIG),
+        "source_sha256": {name: legacy.byte_hash(ROOT / name) for name in SOURCE_FILES},
+        "frozen_file_sha256": {
+            p.name: legacy.byte_hash(p) for p in sorted(frozen.glob("*.json"))
+        },
+        "dataset_sha256": dataset["files"]["train_FD003.txt"]["sha256"],
+        "main_runtime": runtime("main"),
+        "tensorflow_runtime": tf_info["runtime"],
+        "main_interpreter_sha256": legacy.byte_hash(sys.executable),
+        "tensorflow_interpreter_sha256": legacy.byte_hash(interpreter),
+    }
+
+
+def inner_membership(membership):
+    return foundation.inner_membership(membership)
+
+
+def load_training_protocol(source):
+    frozen = foundation.load_frozen(load_config()["frozen_checksums_sha256"])
+    return foundation.load_training_protocol(source, frozen)
+
+
+def verify_training_source_unchanged(source, frozen):
+    return foundation.verify_training_source_unchanged(source, frozen)
+
+
+def prepare_fold(history, membership, context):
+    """Main runtime only. Window/RF row keys match; labels stay out of features."""
+    return foundation.prepare_fold(history, membership, context)
+
+
+def selected_arrays(arrays, case, phase):
+    if case not in CASES or phase not in ("pilot", "full"):
+        raise ValueError("Unknown FD003 case/phase")
+    if case == CASES[2]:
+        mapping = {"train_x": "rf_x", "train_y": "train_y"}
+        if phase == "full":
+            mapping["eval_x"] = "rf_eval_x"
+        return {name: arrays[key] for name, key in mapping.items()}
+    names = ["train_x", "train_y", "inner_indices", "stop_x", "stop_y"]
+    if phase == "full":
+        names.append("eval_x")
+    return {name: arrays[name] for name in names}
+
+
+def validate_arrays(arrays, case, phase, identity):
+    import numpy as np
+
+    if case not in CASES or phase not in ("pilot", "full"):
+        raise ValueError("Unknown FD003 case/phase")
+    neural = case != CASES[2]
+    expected = (
+        {"train_x", "train_y", "inner_indices", "stop_x", "stop_y"}
+        if neural else {"train_x", "train_y"}
+    )
+    if phase == "full":
+        expected.add("eval_x")
+    if set(arrays) != expected:
+        raise ValueError("Transfer must exclude outer labels and unexpected arrays")
+    n, m = identity.get("fit_rows"), identity.get("sample_count")
+    channels, rf_features = identity.get("channels"), identity.get("rf_features")
+    if (
+        type(n) is not int or type(m) is not int
+        or not 0 < n <= 20000 or not 0 < m <= 100
+        or not isinstance(channels, list) or not isinstance(rf_features, list)
+        or not 0 < len(channels) <= 25 or len(set(channels)) != len(channels)
+        or not 0 < len(rf_features) <= 75 or len(set(rf_features)) != len(rf_features)
+    ):
+        raise ValueError("Transfer identity/limits mismatch")
+    for name, value in arrays.items():
+        if value.dtype != (np.dtype("int64") if name == "inner_indices" else np.dtype("float32")) or not np.isfinite(value).all():
+            raise ValueError("Transfer dtype/nonfinite values")
+    shape = (30, len(channels)) if neural else (len(rf_features),)
+    if arrays["train_x"].shape != (n, *shape) or arrays["train_y"].shape != (n,) or (arrays["train_y"] < 0).any():
+        raise ValueError("Training shape/target mismatch")
+    if "eval_x" in arrays and arrays["eval_x"].shape != (m, *shape):
+        raise ValueError("Outer evaluation shape mismatch")
+    if neural:
+        indices = arrays["inner_indices"]
+        if (
+            indices.ndim != 1 or len(indices) != identity["inner_training_rows"]
+            or not 0 < len(indices) < n or len(np.unique(indices)) != len(indices)
+            or (indices < 0).any() or (indices >= n).any()
+        ):
+            raise ValueError("Invalid inner training indices")
+        stop = arrays["stop_x"]
+        if (
+            stop.ndim != 3 or stop.shape[1:] != shape
+            or arrays["stop_y"].shape != (len(stop),)
+            or not 0 < len(arrays["stop_y"]) <= 20 or (arrays["stop_y"] < 0).any()
+        ):
+            raise ValueError("Invalid inner stopping endpoints")
+
+
+def write_transfer(scratch, arrays, binding, case, fold, identity):
+    import numpy as np
+
+    phase = binding["phase"]
+    validate_arrays(arrays, case, phase, identity)
+    descriptions = {}
+    for name, value in arrays.items():
+        value = np.ascontiguousarray(value)
+        p = scratch / (name + ".npy")
+        with p.open("xb") as stream:
+            np.save(stream, value, allow_pickle=False)
+        descriptions[name] = {
+            "sha256": legacy.byte_hash(p), "shape": list(value.shape),
+            "dtype": str(value.dtype),
+        }
+    manifest = {
+        "schema_version": 1, "binding": binding, "case": case, "fold": fold,
+        "identity": identity, "arrays": descriptions,
+    }
+    legacy.atomic_json(scratch / "transfer.json", manifest)
+    return legacy.byte_hash(scratch / "transfer.json")
+
+
+def read_transfer(scratch, expected_sha, binding, key):
+    import numpy as np
+
+    c = load_config()
+    manifest_path = scratch / "transfer.json"
+    if manifest_path.is_symlink() or manifest_path.stat().st_size > 65536 or legacy.byte_hash(manifest_path) != expected_sha:
+        raise ValueError("Transfer manifest hash/size mismatch")
+    manifest = json.loads(manifest_path.read_text())
+    if (
+        set(manifest) != {"schema_version", "binding", "case", "fold", "identity", "arrays"}
+        or manifest["schema_version"] != 1 or manifest["binding"] != binding
+        or case_key(manifest["case"], manifest["fold"]) != key
+    ):
+        raise ValueError("Transfer identity mismatch")
+    arrays = {}
+    total = 0
+    for name, info in manifest["arrays"].items():
+        if name not in {"train_x", "train_y", "inner_indices", "stop_x", "stop_y", "eval_x"}:
+            raise ValueError("Unexpected payload name")
+        if set(info) != {"sha256", "shape", "dtype"}:
+            raise ValueError("Unexpected payload description")
+        p = scratch / (name + ".npy")
+        total += p.stat().st_size
+        if (
+            p.is_symlink() or not p.resolve().is_relative_to(scratch)
+            or p.stat().st_size > c["maximum_array_bytes"] or total > c["maximum_transfer_bytes"]
+            or legacy.byte_hash(p) != info["sha256"]
+        ):
+            raise ValueError("Transfer bytes/hash mismatch")
+        with p.open("rb") as stream:
+            v = np.lib.format.read_magic(stream)
+            if v not in ((1, 0), (2, 0)):
+                raise ValueError("Unsupported numeric format")
+            reader = np.lib.format.read_array_header_1_0 if v == (1, 0) else np.lib.format.read_array_header_2_0
+            shape, fortran, dtype = reader(stream, max_header_size=4096)
+            if (
+                fortran or list(shape) != info["shape"] or str(dtype) != info["dtype"]
+                or dtype not in (np.dtype("float32"), np.dtype("int64"))
+                or len(shape) > 3
+                or any(type(d) is not int or not 0 < d <= 20000 for d in shape)
+                or math.prod(shape) * dtype.itemsize > c["maximum_array_bytes"]
+                or stream.tell() + math.prod(shape) * dtype.itemsize != p.stat().st_size
+            ):
+                raise ValueError("Unsafe/truncated NPY header")
+        arrays[name] = np.load(p, allow_pickle=False)
+    validate_arrays(arrays, manifest["case"], binding["phase"], manifest["identity"])
+    return manifest, arrays
+
+
+def run_case_worker(arrays, identity, base, binding, case, fold, out, budget, interpreter, reviewed_pilot=None):
+    """One supervised fit case; raw arrays/predictions exist only in disposable scratch."""
+    import numpy as np
+    from reliabilityml.evaluation_supervisor import bounded_environment, supervise
+
+    phase = binding["phase"]
+    key = case_key(case, fold)
+    cap = budget._allowed_cases()[key]
+    timeout = min(cap, budget.wall_remaining() - 5)
+    if timeout <= 0:
+        raise RuntimeError("Phase budget exhausted before worker")
+    scratch_manager = tempfile.TemporaryDirectory(prefix="scratch-", dir=out)
+    deadline = time.monotonic() + timeout + 5
+    try:
+        scratch = Path(scratch_manager.name)
+        digest = write_transfer(scratch, selected_arrays(arrays, case, phase), binding, case, fold, identity)
+        budget.data["cases"][key]["transfer_sha256"] = digest
+        budget.checkpoint()
+        legacy.atomic_json(scratch / "spec.json", {
+            "base_binding": base, "phase": phase, "key": key,
+            "transfer_sha256": digest, "reviewed_pilot": reviewed_pilot,
+        })
+        env = bounded_environment(ROOT, scratch, threads=4)
+        env.update(
+            CUDA_VISIBLE_DEVICES="-1", HIP_VISIBLE_DEVICES="-1", ROCR_VISIBLE_DEVICES="-1",
+            TF_NUM_INTRAOP_THREADS="4", TF_NUM_INTEROP_THREADS="1", TF_DETERMINISTIC_OPS="1",
+            TF_CPP_MIN_LOG_LEVEL="2", PYTHONHASHSEED="42",
+        )
+        command = [
+            str(sys.executable if case == CASES[2] else interpreter), "-B", "-m",
+            "reliabilityml.fd003_runner", "--worker", "--execute-authorized",
+        ]
+        timeout = min(cap, budget.wall_remaining() - 5)
+        if timeout <= 0:
+            raise RuntimeError("Phase exhausted during transfer")
+        deadline = time.monotonic() + timeout + 5
+        resources = supervise(command, cwd=scratch, environment=env, timeout=timeout, threads=4)
+        controls(resources, cap)
+        p = scratch / "worker.json"
+        if p.is_symlink() or p.stat().st_size > 65536:
+            raise ValueError("Unsafe worker result")
+        result = json.loads(p.read_text())
+        allowed = {
+            "status", "case", "fold", "training", "threadpools", "runtime",
+            "worker_seconds", "predictions_sha256",
+        }
+        if (
+            not set(result).issubset(allowed)
+            or not {"training", "threadpools", "runtime", "worker_seconds"}.issubset(result)
+        ):
+            raise ValueError("Unexpected worker result schema")
+        if result.get("status") != "PASS" or (result.get("case"), result.get("fold")) != (case, fold):
+            raise ValueError("Worker result identity mismatch")
+        predictions = None
+        if phase == "full":
+            p = scratch / "predictions.npy"
+            if p.is_symlink() or p.stat().st_size > 4096 or legacy.byte_hash(p) != result["predictions_sha256"]:
+                raise ValueError("Prediction transfer mismatch")
+            with p.open("rb") as stream:
+                if np.lib.format.read_magic(stream) != (1, 0):
+                    raise ValueError("Unexpected prediction format")
+                shape, fortran, dtype = np.lib.format.read_array_header_1_0(stream, max_header_size=1024)
+                if (
+                    fortran or shape != (identity["sample_count"],)
+                    or dtype != np.dtype("float32")
+                    or stream.tell() + 4 * identity["sample_count"] != p.stat().st_size
+                ):
+                    raise ValueError("Prediction schema mismatch")
+            predictions = np.load(p, allow_pickle=False)
+            if not np.isfinite(predictions).all():
+                raise ValueError("Nonfinite predictions")
+        result.pop("predictions_sha256", None)
+        return {**result, "resources": resources}, predictions
+    finally:
+        deadline = min(deadline, time.monotonic() + 5)
+        while True:
+            try:
+                scratch_manager.cleanup()
+                break
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("Scratch cleanup exceeded allowance")
+                time.sleep(min(.02, max(0, deadline - time.monotonic())))
+
+
+def finalize(out, budget):
+    if (out / "finalized.json").exists() or budget.wall_remaining() <= 0:
+        raise RuntimeError("Refusing late or duplicate finalization")
+    if (
+        set(budget.data["cases"]) != set(budget._allowed_cases())
+        or any(v["status"] != "PASS" for v in budget.data["cases"].values())
+    ):
+        raise ValueError("Cannot finalize incomplete phase")
+    legacy.atomic_json(out / "finalized.json", {
+        "finished": budget.clock(),
+        "budget_sha256": legacy.byte_hash(out / "budget.json"),
+        "summary_sha256": legacy.byte_hash(out / "summary.json"),
+        "case_sha256": {
+            key: legacy.byte_hash(out / (key + ".json")) for key in budget.data["cases"]
+        },
+    })
+
+
+def summarize_full(records, config):
+    import numpy as np
+
+    selected = [record for record in records if record.get("phase") == "full"]
+    expected = {(case, fold) for case in CASES for fold in config["folds"]}
+    if {(r["case"], r["fold"]) for r in selected} != expected or len(selected) != len(expected):
+        raise ValueError("Incomplete matrix: no model comparison is published")
+    for record in selected:
+        legacy._compatible([o for o in selected if o is not record], record)
+        for other in selected:
+            if other is not record and other.get("fold") == record.get("fold"):
+                if any(
+                    other[key] != record[key]
+                    for key in (
+                        "training_keys_sha256", "endpoint_keys_sha256",
+                        "channels_sha256", "rf_features_sha256",
+                        "inner_membership_sha256", "inner_endpoint_keys_sha256",
+                    )
+                ):
+                    raise ValueError("Unequal frozen fold protocol")
+
+    def pool(scores):
+        count = sum(score["count"] for score in scores)
+        if not count:
+            return {"count": 0, "mae": None, "rmse": None, "mean_signed_error": None}
+        return {
+            "count": count,
+            "mae": sum(score["mae"] * score["count"] for score in scores if score["count"]) / count,
+            "rmse": math.sqrt(sum(score["rmse"] ** 2 * score["count"] for score in scores if score["count"]) / count),
+            "mean_signed_error": sum(
+                score["mean_signed_error"] * score["count"] for score in scores if score["count"]
+            ) / count,
+        }
+
+    output = {
+        "phase": "full",
+        "evaluation_scope": config["evaluation_scope"],
+        "assessment": config["assessment"],
+        "ranking": None,
+        "models": {},
+    }
+    for case in CASES:
+        rows = sorted([record for record in selected if record["case"] == case], key=lambda item: item["fold"])
+        ids = [engine for row in rows for engine in row["check_engine_ids"]]
+        if len(ids) != 100 or len(set(ids)) != 100:
+            raise ValueError("Pooled FD003 folds must contain 100 distinct engines")
+        model_summary = {}
+        for mode in ("raw", "zero_clipped"):
+            scores = [row[mode] for row in rows]
+            model_summary[mode] = {
+                "pooled": {
+                    **pool(scores),
+                    "by_actual_rul": {
+                        band: pool([score["by_actual_rul"][band] for score in scores])
+                        for band in ("0-30", "31-100", ">100")
+                    },
+                },
+                "fold_variation": {
+                    metric: {
+                        "mean": float(np.mean([score[metric] for score in scores])),
+                        "sample_sd": float(np.std([score[metric] for score in scores], ddof=1)),
+                    }
+                    for metric in ("mae", "rmse", "mean_signed_error")
+                },
+                "fold_metrics": {"fold_" + str(row["fold"]): row[mode] for row in rows},
+            }
+        model_summary.update(
+            wall_seconds=float(sum(row["resources"]["wall_seconds"] for row in rows)),
+            peak_job_commit_bytes=int(max(row["resources"]["peak_job_commit_bytes"] for row in rows)),
+            worker_seconds=float(sum(row["worker_seconds"] for row in rows)),
+            fit_seconds=float(sum(
+                row["training"].get("fit_seconds", row["training"].get("inner_fit_seconds", 0.0))
+                for row in rows
+            )),
+            feature_names=rows[0].get("rf_features"),
+            feature_names_sha256=rows[0].get("rf_features_sha256"),
+            channels=rows[0].get("channels"),
+            channels_sha256=rows[0].get("channels_sha256"),
+            runtimes={"fold_" + str(row["fold"]): row.get("runtime") for row in rows},
+            threadpools={"fold_" + str(row["fold"]): row.get("threadpools") for row in rows},
+        )
+        output["models"][case] = model_summary
+    return output
+
+
+def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resume=False, reviewed_pilot=None):
+    if not execute_authorized:
+        raise PermissionError("Separate CEO phase execution approval required")
+    if create == resume:
+        raise ValueError("Select exactly exclusive creation or intact unfinished resume")
+    interpreter = tf_interpreter()
+    c = load_config()
+    source = Path(raw_dir).resolve()
+    out, claim, lock = paths(phase)
+    if not source.exists():
+        raise ValueError("Approved read-only FD003 source required")
+    if source.is_dir():
+        if source.is_relative_to(ROOT / "evidence") or (ROOT / "evidence").is_relative_to(source):
+            raise ValueError("Separate approved read-only source directory required")
+    elif source.is_file() and source.suffix.lower() == ".zip":
+        if source.is_relative_to(ROOT / "evidence"):
+            raise ValueError("Separate approved read-only archive required")
+    else:
+        raise ValueError("Approved read-only directory or CMAPSS zip archive required")
+    with legacy.ExecutionLock(lock) as shared:
+        if create and (out.exists() or claim.exists()):
+            raise FileExistsError("Phase allocation already consumed")
+        ready = preflight(source, interpreter, phase, reviewed_pilot)
+        if not ready["execution_ready"]:
+            raise RuntimeError("Preflight blocked; no allocation created")
+        base = base_binding(interpreter)
+        binding = phase_binding(base, phase, reviewed_pilot)
+        out, bound = create_phase(binding, shared) if create else read_phase(binding)[:2]
+        with DLBudget(out, bound, execution_lock=shared, require_existing=True) as budget:
+            records = [json.loads((out / (key + ".json")).read_text()) for key in budget.data["cases"]]
+            needed = sum(
+                cap + 5 for case, fold, cap in matrix(phase)
+                if case_key(case, fold) not in budget.data["cases"]
+            )
+            if needed > min(budget.limit() - budget.data["reserved_seconds"], budget.wall_remaining()):
+                raise RuntimeError("Complete planned matrix cannot fit remaining budget")
+            for case, fold, cap in matrix(phase):
+                key = case_key(case, fold)
+                if key in budget.data["cases"]:
+                    continue
+                hardware = legacy.preflight(c)
+                hardware["disk_free_bytes"] = shutil.disk_usage(ROOT).free
+                if not hardware["execution_ready"] or hardware["disk_free_bytes"] < c["minimum_disk_free_bytes"]:
+                    raise RuntimeError("Resource pressure; execution stopped")
+                static_integrity(base)
+                if phase == "full":
+                    current = finalized_pilot(base)
+                    if {k: v for k, v in current.items() if k != "reports"} != bound["pilot_reference"]:
+                        raise ValueError("Finalized pilot changed")
+                budget.begin(key, cap)
+                try:
+                    history, frozen = load_training_protocol(source)
+                    membership = frozen["splits.json"]["folds"][fold - 1]
+                    if membership["fold"] != fold:
+                        raise ValueError("Frozen fold index mismatch")
+                    if inner_membership(membership) != c["inner_memberships"][str(fold)]:
+                        raise ValueError("Inner engine memberships changed")
+                    context = frozen["endpoints.json"]["contexts"][f"cv_fold_{fold}"]
+                    arrays, targets, identity = prepare_fold(history, membership, context)
+                    result, predictions = run_case_worker(
+                        arrays, identity, base, bound, case, fold, out, budget, interpreter, reviewed_pilot,
+                    )
+                    if phase == "full":
+                        import numpy as np
+                        from reliabilityml.evaluation_metrics import endpoint_metrics
+
+                        if predictions is None or predictions.shape != targets.shape or not np.isfinite(predictions).all():
+                            raise ValueError("Invalid prediction vector")
+                        clipped = np.maximum(predictions, 0)
+                        result.update(
+                            raw=endpoint_metrics(targets, predictions),
+                            zero_clipped=endpoint_metrics(targets, clipped),
+                            clipping={
+                                "changed_count": int((predictions < 0).sum()),
+                                "raw_minimum": float(predictions.min()),
+                                "maximum_adjustment": float((clipped - predictions).max()),
+                            },
+                        )
+                    result.update(identity)
+                    result.update(
+                        phase=phase,
+                        assessment=c["pilot_use"] if phase == "pilot" else c["assessment"],
+                        evaluation_scope=c["evaluation_scope"],
+                    )
+                    legacy._compatible(records, result)
+                    for other in records:
+                        if other.get("fold") == fold and any(
+                            other[k] != result[k]
+                            for k in (
+                                "inner_membership_sha256", "inner_endpoint_keys_sha256",
+                                "channels_sha256", "rf_features_sha256",
+                            )
+                        ):
+                            raise ValueError("Unequal inner protocol or selected features")
+                    verify_training_source_unchanged(source, frozen)
+                except Exception as error:
+                    result = {
+                        "status": "FAIL", "case": case, "fold": fold, "phase": phase,
+                        "error_category": "worker_or_protocol_failure",
+                        "error_type": type(error).__name__,
+                    }
+                result.update(reproducibility=bound, preflight=hardware)
+                p = out / (key + ".json")
+                if p.exists():
+                    raise ValueError("Case evidence already exists")
+                legacy.atomic_json(p, result)
+                budget.finish(key, result["status"], legacy.byte_hash(p))
+                if result["status"] != "PASS":
+                    raise RuntimeError("Case failed; no automatic retry")
+                records.append(result)
+            if phase == "pilot":
+                summary = {
+                    "phase": phase,
+                    "use": c["pilot_use"],
+                    "evaluation_scope": c["evaluation_scope"],
+                    "ranking": None,
+                    "case_count": len(CASES),
+                    "pilot_result_sha256": {
+                        key: state["result_sha256"] for key, state in budget.data["cases"].items()
+                    },
+                    "full_requires_separate_approval_and_resource_review": True,
+                }
+            else:
+                summary = summarize_full(records, c)
+            static_integrity(base)
+            summary.update(
+                reproducibility=bound,
+                reserved_seconds=budget.data["reserved_seconds"],
+                remaining_at_summary_seconds=budget.wall_remaining(),
+                case_result_sha256={
+                    key: legacy.byte_hash(out / (key + ".json")) for key in budget.data["cases"]
+                },
+                limitations=[
+                    "RAM monitoring-only",
+                    "CPU affinity/pools limited to four; OS helper threads may exceed four",
+                    "Within-FD003 development CV only; not cross-dataset transfer",
+                    "No official-test assessment or outer-100 independent generalization",
+                    "Pilot is capacity evidence only, not model selection or ranking",
+                ],
+            )
+            legacy.atomic_json(out / "summary.json", summary)
+            budget.checkpoint()
+            finalize(out, budget)
+            return summary
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--raw-dir", type=Path, help="Approved read-only FD003 directory or CMAPSSData.zip")
+    parser.add_argument("--phase", choices=("pilot", "full"), default="pilot")
+    parser.add_argument("--execute-authorized", action="store_true")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--create-attempt", action="store_true")
+    actions.add_argument("--resume-attempt", action="store_true")
+    parser.add_argument("--review-pilot-sha")
+    parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    if args.worker:
+        if not args.execute_authorized:
+            parser.error("Explicit supervised worker approval required")
+        worker(Path.cwd(), execute_authorized=True)
+        return 0
+    if not args.execute_authorized:
+        if args.create_attempt or args.resume_attempt:
+            parser.error("No allocation without execution approval")
+        print(json.dumps(preflight(args.raw_dir, phase=args.phase, reviewed_pilot=args.review_pilot_sha), allow_nan=False))
+        return 0
+    if args.raw_dir is None:
+        parser.error("Approved read-only FD003 source required")
+    result = run(
+        args.raw_dir, args.phase, execute_authorized=True, create=args.create_attempt,
+        resume=args.resume_attempt, reviewed_pilot=args.review_pilot_sha,
+    )
+    print(json.dumps(result, allow_nan=False))
+    return 0
+
+
+def phase_binding(base, phase, reviewed_pilot=None):
+    matrix(phase)
+    result = {**base, "phase": phase}
+    if phase == "full":
+        reference = finalized_pilot(base)
+        if reviewed_pilot != reference["finalized_sha256"]:
+            raise PermissionError("Separate full approval and exact finalized pilot resource review required")
+        capacity_projection(reference["reports"])
+        result["pilot_reference"] = {k: v for k, v in reference.items() if k != "reports"}
+    return result
+
+
+def create_phase(binding, shared, *, clock=None):
+    phase = binding["phase"]
+    out, claim, lock = paths(phase)
+    if not isinstance(shared, legacy.ExecutionLock) or not shared.held or shared.path != lock:
+        raise RuntimeError("Held global execution lock required")
+    if out.exists() or claim.exists():
+        raise FileExistsError("Phase allowance already consumed; never reset")
+    if phase == "full":
+        reference = finalized_pilot({k: v for k, v in binding.items() if k not in ("phase", "pilot_reference")})
+        if binding.get("pilot_reference") != {k: v for k, v in reference.items() if k != "reports"}:
+            raise ValueError("Pilot review binding changed")
+        capacity_projection(reference["reports"])
+    now = time.time() if clock is None else clock()
+    if type(now) not in (float, int) or not math.isfinite(now) or now < 0:
+        raise ValueError("Invalid allocation clock")
+    value = {
+        "version": 1, "phase": phase, "started": now,
+        "budget_seconds": load_config()[phase + "_budget_seconds"], "binding": binding,
+    }
+    with claim.open("x", encoding="utf-8", newline="\n") as stream:
+        json.dump(value, stream, allow_nan=False)
+        stream.flush()
+        os.fsync(stream.fileno())
+    out.mkdir()
+    bound = {**binding, "claim_sha256": legacy.byte_hash(claim)}
+    legacy.atomic_json(out / "budget.json", {
+        "version": 1, "binding": bound, "started": now,
+        "last_seen": now, "reserved_seconds": 0, "cases": {},
+    })
+    return out, bound
+
+
+def read_phase(binding, *, worker_key=None, finalized=False, clock=None):
+    phase = binding["phase"]
+    out, claim_path, _ = paths(phase)
+    if not out.is_dir() or not claim_path.is_file() or not (out / "budget.json").is_file() or list(out.glob("*.pending")):
+        raise RuntimeError("Missing/incomplete phase state; no recreation")
+    for p in (claim_path, out / "budget.json"):
+        if p.is_symlink():
+            raise ValueError("Unsafe phase state")
+    claim = json.loads(claim_path.read_text())
+    data = json.loads((out / "budget.json").read_text())
+    now = time.time() if clock is None else clock()
+    started = claim.get("started")
+    limit = load_config()[phase + "_budget_seconds"]
+    if (
+        type(started) not in (int, float) or not math.isfinite(started)
+        or not math.isfinite(now) or now < started
+        or (not finalized and now - started >= limit)
+    ):
+        raise RuntimeError("Phase expired or clock invalid")
+    if claim != {
+        "version": 1, "phase": phase, "started": started,
+        "budget_seconds": limit, "binding": binding,
+    }:
+        raise ValueError("Changed phase binding")
+    bound = {**binding, "claim_sha256": legacy.byte_hash(claim_path)}
+    if data["binding"] != bound or data["started"] != started or data["version"] != 1:
+        raise ValueError("Ledger/claim mismatch")
+    checker = DLBudget(out, bound, clock=lambda: now)
+    checker.data = data
+    checker._validate()
+    unfinished = [k for k, v in data["cases"].items() if v["status"] != "PASS"]
+    if unfinished and (unfinished != [worker_key] or data["cases"][worker_key]["status"] != "RUNNING"):
+        raise RuntimeError("Failed/interrupted fit blocks restart")
+    if worker_key is not None and unfinished != [worker_key]:
+        raise RuntimeError("Worker lacks active reservation")
+    for key, state in data["cases"].items():
+        if state["status"] == "PASS":
+            p = out / (key + ".json")
+            if p.is_symlink() or not p.is_file() or legacy.byte_hash(p) != state["result_sha256"]:
+                raise ValueError("Completed evidence changed")
+            r = json.loads(p.read_text())
+            if (
+                r["status"] != "PASS" or r["reproducibility"] != bound
+                or case_key(r["case"], r["fold"]) != key
+            ):
+                raise ValueError("Completed evidence identity mismatch")
+    complete = set(data["cases"]) == set(checker._allowed_cases()) and not unfinished
+    if finalized:
+        final_path = out / "finalized.json"
+        summary_path = out / "summary.json"
+        if not complete or not final_path.is_file() or final_path.is_symlink() or not summary_path.is_file() or summary_path.is_symlink():
+            raise RuntimeError("Finalized complete phase required")
+        receipt = json.loads(final_path.read_text())
+        finished = receipt["finished"]
+        if (
+            type(finished) not in (int, float) or not math.isfinite(finished)
+            or not started <= data["last_seen"] <= finished < started + limit
+            or finished > now
+        ):
+            raise ValueError("Invalid phase finalization time")
+        expected = {
+            "finished": finished,
+            "budget_sha256": legacy.byte_hash(out / "budget.json"),
+            "summary_sha256": legacy.byte_hash(summary_path),
+            "case_sha256": {k: legacy.byte_hash(out / (k + ".json")) for k in data["cases"]},
+        }
+        if receipt != expected:
+            raise ValueError("Finalized hashes changed")
+    elif complete and worker_key is None:
+        raise RuntimeError("Complete/finalization-interrupted phase cannot reactivate")
+    return out, bound, data
+
+
+def finalized_pilot(base):
+    out, _, data = read_phase({**base, "phase": "pilot"}, finalized=True)
+    caps = {case_key(case, fold): cap for case, fold, cap in matrix("pilot")}
+    reports = [
+        json.loads((out / (case_key(case, fold) + ".json")).read_text())
+        for case, fold, _ in matrix("pilot")
+    ]
+    for report in reports:
+        controls(report["resources"], caps[case_key(report["case"], report["fold"])])
+    return {
+        "finalized_sha256": legacy.byte_hash(out / "finalized.json"),
+        "budget_sha256": legacy.byte_hash(out / "budget.json"),
+        "summary_sha256": legacy.byte_hash(out / "summary.json"),
+        "claim_sha256": legacy.byte_hash(paths("pilot")[1]),
+        "case_sha256": {k: v["result_sha256"] for k, v in data["cases"].items()},
+        "reports": reports,
+    }
+
+
+def capacity_projection(reports):
+    if (
+        {r.get("case") for r in reports} != set(CASES)
+        or len(reports) != len(CASES)
+        or any(r.get("fold") != 1 or r.get("status") != "PASS" for r in reports)
+    ):
+        raise ValueError("Three successful fold-1 pilot reports required")
+    c = load_config()
+    estimates = {}
+    for r in reports:
+        case = r["case"]
+        stage = r.get("training", {})
+        resources = r.get("resources", {})
+        wall = resources.get("wall_seconds")
+        if type(wall) not in (int, float) or not math.isfinite(wall) or wall < 0:
+            raise ValueError("Invalid pilot resource timing")
+        if case == CASES[2]:
+            seconds = stage.get("fit_seconds")
+            if type(seconds) not in (int, float) or not math.isfinite(seconds) or seconds <= 0:
+                raise ValueError("Invalid RF pilot timing")
+            estimate = (
+                c["projection_safety_factor"] * seconds
+                + max(0, wall - seconds) + 5
+            )
+            if not math.isfinite(estimate) or estimate > c["rf_worker_seconds"]:
+                raise RuntimeError("Pilot projection exceeds full RF-case deadline")
+        else:
+            epochs, seconds = stage.get("epochs_ran"), stage.get("inner_fit_seconds")
+            if type(epochs) is not int or not 0 < epochs <= c["pilot_epochs"] or not math.isfinite(seconds) or seconds <= 0:
+                raise ValueError("Invalid neural pilot timing")
+            fit_rows, inner_rows = r.get("fit_rows"), r.get("inner_training_rows")
+            if (
+                type(fit_rows) is not int or type(inner_rows) is not int
+                or not 0 < inner_rows < fit_rows <= 20000
+            ):
+                raise ValueError("Invalid pilot eligibility counts")
+            ratio = fit_rows / inner_rows
+            estimate = (
+                c["projection_safety_factor"] * (seconds / epochs) * c["maximum_epochs"] * (1 + ratio)
+                + max(0, wall - seconds) + 5
+            )
+            if not math.isfinite(estimate) or estimate > c["neural_worker_seconds"]:
+                raise RuntimeError("Pilot projection exceeds full neural-case deadline")
+        estimates[case] = estimate
+    total = len(c["folds"]) * sum(estimates.values()) + c["projection_coordinator_reserve_seconds"]
+    if not math.isfinite(total) or total > c["full_budget_seconds"]:
+        raise RuntimeError("Pilot projection exceeds complete full budget")
+    return {"cases": estimates, "projected_full_total_seconds": total}
+
+
+def controls(resources, cap):
+    numbers = [
+        resources[k] for k in (
+            "wall_seconds", "timeout_seconds", "allowed_logical_cpus",
+            "peak_job_commit_bytes",
+        )
+    ]
+    if (
+        any(type(n) not in (int, float) or not math.isfinite(n) for n in numbers)
+        or resources["timed_out"] or resources["exit_code"] != 0
+        or resources["active_processes_after_cleanup"] != 0
+        or not 0 < resources["timeout_seconds"] <= cap
+        or not 0 <= resources["wall_seconds"] <= cap + 5
+        or not 0 < resources["allowed_logical_cpus"] <= 4
+        or resources["peak_job_commit_bytes"] <= 0
+        or resources["cpu_thread_limit"] != 4
+    ):
+        raise RuntimeError("Worker deadline/resource/cleanup failure")
+
+
+def preflight(raw_dir=None, interpreter=None, phase="pilot", reviewed_pilot=None):
+    c = load_config()
+    hardware = legacy.preflight(c)
+    reasons = list(hardware["stop_reasons"])
+    free = shutil.disk_usage(ROOT).free
+    if free < c["minimum_disk_free_bytes"]:
+        reasons.append("insufficient_disk")
+    base = None
+    try:
+        if interpreter is None:
+            interpreter = tf_interpreter()
+        base = base_binding(interpreter)
+        if raw_dir is None:
+            reasons.append("training_dataset_not_supplied")
+        else:
+            load_training_protocol(raw_dir)
+        binding = phase_binding(base, phase, reviewed_pilot)
+        out, claim, _ = paths(phase)
+        remaining = c[phase + "_budget_seconds"]
+        required = sum(cap + 5 for _, _, cap in matrix(phase))
+        if out.exists() or claim.exists():
+            _, _, data = read_phase(binding)
+            remaining = min(
+                remaining - data["reserved_seconds"],
+                remaining - (time.time() - data["started"]),
+            )
+            required = sum(
+                cap + 5 for case, fold, cap in matrix(phase)
+                if case_key(case, fold) not in data["cases"]
+            )
+        if required > remaining:
+            reasons.append("insufficient_phase_budget")
+    except (OSError, ValueError, RuntimeError, KeyError, ImportError, subprocess.SubprocessError) as error:
+        reasons.append("protocol_runtime_or_phase_unverified:" + type(error).__name__)
+        remaining = None
+        required = None
+    return {
+        **hardware, "disk_free_bytes": free, "stop_reasons": reasons,
+        "execution_ready": not reasons, "phase": phase,
+        "remaining_seconds": remaining, "required_seconds": required,
+        "training_executed": False, "ram_enforcement": "monitoring-only",
+        "evaluation_scope": c["evaluation_scope"],
+        "feature_selection": "fit_fold_nonconstant_v1",
+        "source_kind": "zip" if raw_dir is not None and Path(raw_dir).suffix.lower() == ".zip" else "directory_or_none",
+    }
+
+
+def make_model(tf, kind, training_windows):
+    """Only called inside an authorized TensorFlow worker; no legacy edits."""
+    c = load_config()
+    if kind not in CASES[:2]:
+        raise ValueError("Unknown recurrent cell")
+    if getattr(training_windows, "ndim", None) != 3 or training_windows.shape[1] != c["window"] or training_windows.shape[2] < 1:
+        raise ValueError("Invalid training windows for neural model")
+    channels = int(training_windows.shape[2])
+    tf.keras.backend.clear_session()
+    tf.keras.utils.set_random_seed(c["seed"])
+    normalizer = tf.keras.layers.Normalization(axis=-1)
+    normalizer.adapt(training_windows.reshape(-1, channels))
+    cell = tf.keras.layers.LSTM if kind == "lstm32" else tf.keras.layers.GRU
+    recurrent = cell(c["hidden_units"], dropout=0., recurrent_dropout=0.)
+    model = tf.keras.Sequential([
+        tf.keras.Input(shape=(c["window"], channels)), normalizer, recurrent,
+        tf.keras.layers.Dense(c["dense_units"], activation="relu"),
+        tf.keras.layers.Dense(1),
+    ])
+    model.compile(optimizer=tf.keras.optimizers.Adam(learning_rate=c["learning_rate"]), loss=c["loss"])
+    return model
+
+
+def training_resource_check():
+    """Fresh RAM/CPU gate after runtime import and before each fit/refit."""
+    report = legacy.preflight(load_config())
+    if not report["execution_ready"]:
+        raise RuntimeError("Fresh training resource gate blocked")
+    return report
+
+
+def train_neural(arrays, kind, phase, *, execute_authorized=False, tf_module=None):
+    if not execute_authorized:
+        raise PermissionError("Explicit supervised execution required")
+    if kind not in CASES[:2] or phase not in ("pilot", "full"):
+        raise ValueError("Unapproved neural case/phase")
+    import numpy as np
+
+    if tf_module is None:
+        import tensorflow as tf_module
+    tf = tf_module
+    c = load_config()
+    indices = arrays["inner_indices"]
+    inner_x = arrays["train_x"][indices]
+    inner_y = arrays["train_y"][indices]
+    inner_preflight = training_resource_check()
+    model = make_model(tf, kind, inner_x)
+    callback = tf.keras.callbacks.EarlyStopping(
+        monitor="val_loss", mode="min", patience=c["patience"],
+        min_delta=c["min_delta"], restore_best_weights=True,
+    )
+    cap = c["pilot_epochs"] if phase == "pilot" else c["maximum_epochs"]
+    started = time.monotonic()
+    history = model.fit(
+        inner_x, inner_y, validation_data=(arrays["stop_x"], arrays["stop_y"]),
+        epochs=cap, batch_size=c["batch_size"], shuffle=True, verbose=0,
+        callbacks=[callback],
+    )
+    inner_seconds = time.monotonic() - started
+    losses = np.asarray(history.history.get("val_loss", []), dtype=float)
+    training_losses = np.asarray(history.history.get("loss", []), dtype=float)
+    if (
+        losses.ndim != 1 or not 0 < len(losses) <= cap
+        or not np.isfinite(losses).all()
+        or training_losses.shape != losses.shape
+        or not np.isfinite(training_losses).all()
+    ):
+        raise ValueError("Nonfinite/incomplete inner validation")
+    best_loss = math.inf
+    best_epoch = 0
+    for epoch, loss in enumerate(losses, 1):
+        if loss < best_loss - c["min_delta"]:
+            best_loss = float(loss)
+            best_epoch = epoch
+    result = {
+        "epochs_ran": len(losses), "best_epoch": best_epoch,
+        "inner_fit_seconds": inner_seconds,
+        "inner_normalization_sha256": hashlib.sha256(inner_x.tobytes()).hexdigest(),
+        "refit_performed": False, "refit_epochs": 0,
+        "inner_preflight": inner_preflight,
+    }
+    if phase == "pilot":
+        return result, None
+    del model
+    result["refit_preflight"] = training_resource_check()
+    final = make_model(tf, kind, arrays["train_x"])
+    start = time.monotonic()
+    refit_history = final.fit(
+        arrays["train_x"], arrays["train_y"], epochs=best_epoch,
+        batch_size=c["batch_size"], shuffle=True, verbose=0,
+    )
+    refit_losses = np.asarray(refit_history.history.get("loss", []), dtype=float)
+    if refit_losses.shape != (best_epoch,) or not np.isfinite(refit_losses).all():
+        raise ValueError("Incomplete/nonfinite final refit")
+    result.update(
+        refit_performed=True, refit_epochs=best_epoch,
+        refit_seconds=time.monotonic() - start,
+        refit_normalization_sha256=hashlib.sha256(arrays["train_x"].tobytes()).hexdigest(),
+    )
+    predictions = np.asarray(
+        final.predict(arrays["eval_x"], batch_size=c["batch_size"], verbose=0),
+        dtype=np.float32,
+    ).reshape(-1)
+    if predictions.shape != (len(arrays["eval_x"]),) or not np.isfinite(predictions).all():
+        raise ValueError("Invalid outer predictions")
+    return result, predictions
+
+
+def worker(scratch, *, execute_authorized=False):
+    """Child does no CSV/pandas protocol preparation; no outer targets transferred."""
+    if not execute_authorized:
+        raise PermissionError("Authorized worker flag required")
+    scratch = Path(scratch).resolve()
+    spec_path = scratch / "spec.json"
+    if spec_path.is_symlink() or spec_path.stat().st_size > 65536:
+        raise ValueError("Unsafe worker specification")
+    spec = json.loads(spec_path.read_text())
+    base = spec["base_binding"]
+    phase = spec["phase"]
+    reviewed = spec.get("reviewed_pilot")
+    static_integrity(base)
+    bound_base = phase_binding(base, phase, reviewed)
+    out, binding, ledger = read_phase(bound_base, worker_key=spec["key"])
+    if scratch.parent != out or Path.cwd().resolve() != scratch:
+        raise ValueError("Worker outside its claimed private directory")
+    if ledger["cases"][spec["key"]].get("transfer_sha256") != spec["transfer_sha256"]:
+        raise ValueError("Transfer lacks coordinator's active ledger receipt")
+    manifest, arrays = read_transfer(scratch, spec["transfer_sha256"], binding, spec["key"])
+    kind = manifest["case"]
+    profile = "main" if kind == CASES[2] else "tensorflow"
+    if (
+        runtime(profile) != load_config()[profile + "_runtime"]
+        or legacy.byte_hash(sys.executable) != base[profile + "_interpreter_sha256"]
+    ):
+        raise ValueError("Worker interpreter/runtime mismatch")
+    import numpy as np
+    from reliabilityml.evaluation_supervisor import process_affinity
+    from threadpoolctl import threadpool_limits, threadpool_info
+
+    if process_affinity().bit_count() > 4:
+        raise RuntimeError("Worker affinity unavailable")
+    random.seed(42)
+    np.random.seed(42)
+    start = time.monotonic()
+    with threadpool_limits(limits=4):
+        if kind == CASES[2]:
+            legacy._frozen()
+            from sklearn.ensemble import RandomForestRegressor
+
+            fit_preflight = training_resource_check()
+            model = RandomForestRegressor(**load_config()["rf"])
+            model.fit(arrays["train_x"], arrays["train_y"])
+            predictions = None
+            if phase == "full":
+                predictions = np.asarray(model.predict(arrays["eval_x"]), dtype=np.float32)
+                if predictions.shape != (manifest["identity"]["sample_count"],) or not np.isfinite(predictions).all():
+                    raise ValueError("Invalid RF predictions")
+            training = {
+                "fit_seconds": time.monotonic() - start,
+                "matched_training_rows": int(len(arrays["train_y"])),
+                "fit_preflight": fit_preflight,
+            }
+        else:
+            if os.environ.get("CUDA_VISIBLE_DEVICES") != "-1":
+                raise RuntimeError("GPU must be disabled before TensorFlow import")
+            import tensorflow as tf
+
+            if tf.sysconfig.get_build_info().get("is_cuda_build") is not False:
+                raise RuntimeError("CPU-only TensorFlow build required")
+            tf.config.set_visible_devices([], "GPU")
+            tf.config.threading.set_intra_op_parallelism_threads(4)
+            tf.config.threading.set_inter_op_parallelism_threads(1)
+            tf.config.experimental.enable_op_determinism()
+            if tf.config.get_visible_devices("GPU"):
+                raise RuntimeError("Unexpected GPU visibility")
+            training, predictions = train_neural(
+                arrays, kind, phase, execute_authorized=True, tf_module=tf,
+            )
+        pools = [
+            {"internal_api": p.get("internal_api"), "num_threads": p["num_threads"]}
+            for p in threadpool_info()
+        ]
+        if any(p["num_threads"] > 4 for p in pools):
+            raise RuntimeError("Worker numerical thread pools exceed limit")
+    result = {
+        "status": "PASS", "case": kind, "fold": manifest["fold"],
+        "training": training, "threadpools": pools, "runtime": runtime(profile),
+        "worker_seconds": time.monotonic() - start,
+    }
+    if phase == "full":
+        if (
+            predictions is None
+            or predictions.shape != (manifest["identity"]["sample_count"],)
+            or not np.isfinite(predictions).all()
+        ):
+            raise ValueError("Invalid predictions")
+        with (scratch / "predictions.npy").open("xb") as stream:
+            np.save(stream, predictions, allow_pickle=False)
+        result["predictions_sha256"] = legacy.byte_hash(scratch / "predictions.npy")
+    legacy.atomic_json(scratch / "worker.json", result)
+    return result
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
