@@ -41,6 +41,14 @@ MAX_ERROR_MESSAGE_CHARS = 240
 MAX_WORKER_DIAGNOSTIC_BYTES = 8192
 MAX_PROBE_RESULT_BYTES = 16384
 PROBE_TIMEOUT_SECONDS = 60
+ATTEMPT_1_DIRECTORY = "m02-d-fd003-v1-pilot"
+ATTEMPT_1_CLAIM = ATTEMPT_1_DIRECTORY + ".claim.json"
+ATTEMPT_1_CLAIM_SHA256 = "37b34351c97a73e7aa1fce6527f4111cd86a0a7ad48af44b5bb78883b0ce3ebd"
+ATTEMPT_1_FILE_SHA256 = {
+    "budget.json": "6cf4b3766194b459e337c490dc6dc5652835a7f90826f6a58056b64a45fc62e4",
+    "lstm32-f1.json": "26572391f70d66bd1636a76fddd42aad90ef80d599f5253b3953aef9aa901e5f",
+}
+ATTEMPT_2_DIRECTORY = "m02-d-fd003-v1-pilot-attempt-2"
 WORKER_FAILURE_STAGES = frozenset({
     "worker_startup", "transfer_validation", "runtime_validation",
     "cpu_affinity", "tensorflow_import", "resource_check", "training",
@@ -616,10 +624,195 @@ class DLBudget(legacy.BatchBudget):
         return {case_key(case, fold): cap for case, fold, cap in matrix(self.binding["phase"])}
 
 
-def paths(phase):
+def _validate_attempt_selection(phase, attempt_id=None):
     matrix(phase)
+    if attempt_id is None:
+        return None
+    if attempt_id != "attempt-2":
+        raise ValueError("Only separately authorized attempt-2 is supported")
+    if phase != "pilot":
+        raise ValueError("Attempt 2 is limited to the pilot phase")
+    return attempt_id
+
+
+def verify_attempt_1_reference():
+    """Verify immutable Attempt 1 audit bytes and exact file set, read-only."""
+    evidence = ROOT / "evidence"
+    out = evidence / ATTEMPT_1_DIRECTORY
+    claim = evidence / ATTEMPT_1_CLAIM
+    for path in (out, claim):
+        if (
+            path.is_symlink()
+            or path.resolve() != path
+            or not path.resolve().is_relative_to(ROOT)
+        ):
+            raise ValueError("Unsafe Attempt 1 evidence path")
+    if not out.is_dir() or not claim.is_file():
+        raise RuntimeError("Missing Attempt 1 evidence")
+    if legacy.byte_hash(claim) != ATTEMPT_1_CLAIM_SHA256:
+        raise ValueError("Attempt 1 claim byte integrity mismatch")
+    entries = list(out.iterdir())
+    if {path.name for path in entries} != set(ATTEMPT_1_FILE_SHA256) or any(
+        path.is_symlink() or not path.is_file() for path in entries
+    ):
+        raise ValueError("Attempt 1 evidence file set changed")
+    for name, digest in ATTEMPT_1_FILE_SHA256.items():
+        path = out / name
+        if path.is_symlink() or not path.is_file() or legacy.byte_hash(path) != digest:
+            raise ValueError("Attempt 1 evidence byte integrity mismatch")
+    return {
+        "namespace": ATTEMPT_1_DIRECTORY,
+        "claim_sha256": ATTEMPT_1_CLAIM_SHA256,
+        "budget_sha256": ATTEMPT_1_FILE_SHA256["budget.json"],
+        "failure_sha256": ATTEMPT_1_FILE_SHA256["lstm32-f1.json"],
+        "file_sha256": dict(ATTEMPT_1_FILE_SHA256),
+    }
+
+
+def _verify_attempt_2_binding(binding):
+    if binding.get("attempt_id") != "attempt-2" or binding.get("phase") != "pilot":
+        raise ValueError("Invalid Attempt 2 binding")
+    current = verify_attempt_1_reference()
+    if binding.get("attempt_1_reference") != current:
+        raise ValueError("Attempt 1 audit reference changed")
+    return current
+
+
+def _probe_only_hardware_reasons(hardware, config):
+    if not isinstance(hardware, dict):
+        return ["hardware_controls_unavailable"]
+    reasons = []
+    stop = hardware.get("stop_reasons")
+    if not isinstance(stop, list) or any(not isinstance(item, str) for item in stop):
+        reasons.append("hardware_report_invalid")
+    else:
+        reasons.extend(stop)
+    if hardware.get("execution_ready") is not True:
+        reasons.append("hardware_preflight_blocked")
+    if hardware.get("gpu_used") is True:
+        reasons.append("gpu_isolation_unverified")
+    if "available_ram_bytes" in hardware:
+        ram = hardware["available_ram_bytes"]
+        if not _is_finite_number(ram) or ram < 0:
+            reasons.append("available_ram_unknown")
+        elif ram < config["minimum_available_ram_bytes"]:
+            reasons.append("low_available_ram")
+    if "memory_load_percent" in hardware:
+        load = hardware["memory_load_percent"]
+        if not _is_finite_number(load) or not 0 <= load <= 100:
+            reasons.append("memory_load_unknown")
+        elif load >= config["maximum_memory_load_percent"]:
+            reasons.append("memory_pressure")
+    if "cpu_busy_percent" in hardware:
+        cpu = hardware["cpu_busy_percent"]
+        if not _is_finite_number(cpu) or not 0 <= cpu <= 100:
+            reasons.append("cpu_pressure_or_unknown")
+        elif cpu >= config["maximum_cpu_busy_percent"]:
+            reasons.append("cpu_pressure_or_unknown")
+    if "available_logical_cpus" in hardware:
+        cpus = hardware["available_logical_cpus"]
+        if type(cpus) is not int or cpus <= 0:
+            reasons.append("no_available_cpu")
+    return list(dict.fromkeys(reasons))
+
+
+def startup_probe_only(interpreter=None, raw_dir=None):
+    """Read-only standalone supervised CPU startup probe; never creates evidence."""
+    config = load_config()
+    try:
+        hardware = legacy.preflight(config)
+    except Exception:
+        hardware = {
+            "execution_ready": False,
+            "stop_reasons": ["hardware_controls_unavailable"],
+            "gpu_used": False,
+            "ram_enforcement": "monitoring-only",
+        }
+    reasons = _probe_only_hardware_reasons(hardware, config)
+    try:
+        free = shutil.disk_usage(ROOT).free
+    except Exception:
+        free = None
+        reasons.append("disk_controls_unavailable")
+    else:
+        if not _is_finite_number(free) or free < 0:
+            reasons.append("disk_reading_invalid")
+        elif free < config["minimum_disk_free_bytes"]:
+            reasons.append("insufficient_disk")
+    integrity_failure = None
+    probe = None
+    try:
+        if interpreter is None:
+            interpreter = tf_interpreter()
+        base_binding(interpreter)
+        if raw_dir is not None:
+            load_training_protocol(raw_dir)
+    except Exception as error:
+        message, truncated = _sanitize_text(error, MAX_ERROR_MESSAGE_CHARS)
+        reasons.append("protocol_runtime_or_integrity_unverified:" + _error_type_name(error))
+        integrity_failure = {
+            "stage": "probe_preflight",
+            "error_type": _error_type_name(error),
+            "message": message,
+            "message_truncated": truncated,
+        }
+    if not reasons:
+        try:
+            report = startup_probe(interpreter)
+            if not isinstance(report, dict):
+                raise ValueError("Invalid startup probe report")
+            probe = report
+        except Exception as error:
+            message, truncated = _sanitize_text(error, MAX_ERROR_MESSAGE_CHARS)
+            probe = {
+                "executed": True, "status": "FAIL", "execution_ready": False,
+                "stop_reasons": ["tensorflow_startup_probe_failed"],
+                "timeout_seconds": PROBE_TIMEOUT_SECONDS,
+                "resources": None, "post_import": None,
+                "failure": {
+                    "stage": "probe_setup",
+                    "error_type": _error_type_name(error),
+                    "message": message,
+                    "message_truncated": truncated,
+                },
+            }
+        if (
+            probe.get("status") != "PASS"
+            or probe.get("execution_ready") is not True
+            or probe.get("stop_reasons") != []
+            or probe.get("failure") is not None
+        ):
+            reasons.append("tensorflow_startup_probe_failed")
+    else:
+        probe = {
+            "executed": False, "status": "SKIPPED", "execution_ready": False,
+            "stop_reasons": ["skipped_due_to_preflight_block"],
+            "timeout_seconds": PROBE_TIMEOUT_SECONDS,
+            "resources": None, "post_import": None, "failure": None,
+        }
+    result = {
+        **(hardware if isinstance(hardware, dict) else {
+            "gpu_used": False, "ram_enforcement": "monitoring-only",
+        }),
+        "disk_free_bytes": free,
+        "stop_reasons": list(dict.fromkeys(reasons)),
+        "execution_ready": not reasons,
+        "mode": "startup_probe_only",
+        "training_executed": False,
+        "ram_enforcement": config["ram_enforcement"],
+        "evaluation_scope": config["evaluation_scope"],
+        "feature_selection": "fit_fold_nonconstant_v1",
+        "startup_probe": probe,
+    }
+    if integrity_failure is not None:
+        result["integrity_failure"] = integrity_failure
+    return result
+
+
+def paths(phase, attempt_id=None):
+    attempt = _validate_attempt_selection(phase, attempt_id)
     base = ROOT / "evidence"
-    name = "m02-d-fd003-v1-" + phase
+    name = ATTEMPT_2_DIRECTORY if attempt == "attempt-2" else "m02-d-fd003-v1-" + phase
     # Shared execution lock prevents concurrent FD001/FD003 training.
     result = (base / name, base / (name + ".claim.json"), base / "m02-b-execution.lock")
     if any(p.resolve() != p or p.is_symlink() or not p.is_relative_to(ROOT) for p in result):
@@ -867,6 +1060,7 @@ def run_case_worker(arrays, identity, base, binding, case, fold, out, budget, in
     from reliabilityml.evaluation_supervisor import bounded_environment, supervise
 
     phase = binding["phase"]
+    attempt_id = _validate_attempt_selection(phase, binding.get("attempt_id"))
     key = case_key(case, fold)
     cap = budget._allowed_cases()[key]
     timeout = min(cap, budget.wall_remaining() - 5)
@@ -889,10 +1083,13 @@ def run_case_worker(arrays, identity, base, binding, case, fold, out, budget, in
         digest = write_transfer(scratch, selected_arrays(arrays, case, phase), binding, case, fold, identity)
         budget.data["cases"][key]["transfer_sha256"] = digest
         budget.checkpoint()
-        legacy.atomic_json(scratch / "spec.json", {
+        spec = {
             "base_binding": base, "phase": phase, "key": key,
             "transfer_sha256": digest, "reviewed_pilot": reviewed_pilot,
-        })
+        }
+        if attempt_id is not None:
+            spec["attempt_id"] = attempt_id
+        legacy.atomic_json(scratch / "spec.json", spec)
         env = bounded_environment(ROOT, scratch, threads=4)
         env.update(
             CUDA_VISIBLE_DEVICES="-1", HIP_VISIBLE_DEVICES="-1", ROCR_VISIBLE_DEVICES="-1",
@@ -1088,15 +1285,16 @@ def summarize_full(records, config):
     return output
 
 
-def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resume=False, reviewed_pilot=None):
+def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resume=False, reviewed_pilot=None, attempt_id=None):
     if not execute_authorized:
         raise PermissionError("Separate CEO phase execution approval required")
     if create == resume:
         raise ValueError("Select exactly exclusive creation or intact unfinished resume")
+    attempt = _validate_attempt_selection(phase, attempt_id)
     interpreter = tf_interpreter()
     c = load_config()
     source = Path(raw_dir).resolve()
-    out, claim, lock = paths(phase)
+    out, claim, lock = paths(phase, attempt) if attempt is not None else paths(phase)
     if not source.exists():
         raise ValueError("Approved read-only FD003 source required")
     if source.is_dir():
@@ -1110,11 +1308,19 @@ def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resum
     with legacy.ExecutionLock(lock) as shared:
         if create and (out.exists() or claim.exists()):
             raise FileExistsError("Phase allocation already consumed")
-        ready = preflight(source, interpreter, phase, reviewed_pilot)
+        ready = (
+            preflight(source, interpreter, phase, reviewed_pilot)
+            if attempt is None else
+            preflight(source, interpreter, phase, reviewed_pilot, attempt_id=attempt)
+        )
         if not ready["execution_ready"]:
             raise RuntimeError("Preflight blocked; no allocation created")
         base = base_binding(interpreter)
-        binding = phase_binding(base, phase, reviewed_pilot)
+        binding = (
+            phase_binding(base, phase, reviewed_pilot)
+            if attempt is None else
+            phase_binding(base, phase, reviewed_pilot, attempt_id=attempt)
+        )
         out, bound = create_phase(binding, shared) if create else read_phase(binding)[:2]
         with DLBudget(out, bound, execution_lock=shared, require_existing=True) as budget:
             records = [json.loads((out / (key + ".json")).read_text()) for key in budget.data["cases"]]
@@ -1133,6 +1339,8 @@ def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resum
                 if not hardware["execution_ready"] or hardware["disk_free_bytes"] < c["minimum_disk_free_bytes"]:
                     raise RuntimeError("Resource pressure; execution stopped")
                 static_integrity(base)
+                if attempt is not None:
+                    _verify_attempt_2_binding(bound)
                 if phase == "full":
                     current = finalized_pilot(base)
                     if {k: v for k, v in current.items() if k != "reports"} != bound["pilot_reference"]:
@@ -1218,7 +1426,11 @@ def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resum
                 }
             else:
                 summary = summarize_full(records, c)
+            if attempt is not None:
+                summary["attempt_id"] = attempt
             static_integrity(base)
+            if attempt is not None:
+                _verify_attempt_2_binding(bound)
             summary.update(
                 reproducibility=bound,
                 reserved_seconds=budget.data["reserved_seconds"],
@@ -1249,8 +1461,23 @@ def main(argv=None):
     actions.add_argument("--create-attempt", action="store_true")
     actions.add_argument("--resume-attempt", action="store_true")
     parser.add_argument("--review-pilot-sha")
+    parser.add_argument("--attempt-id", choices=("attempt-2",), help="One separately approved pilot Attempt 2 namespace")
+    parser.add_argument(
+        "--startup-probe-only", action="store_true",
+        help="Run only the supervised CPU TensorFlow startup probe; no claim, budget or evidence",
+    )
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.startup_probe_only:
+        if (
+            args.worker or args.execute_authorized or args.create_attempt
+            or args.resume_attempt or args.attempt_id is not None
+            or args.review_pilot_sha is not None
+        ):
+            parser.error("--startup-probe-only cannot be combined with execution, allocation or review flags")
+        result = startup_probe_only(raw_dir=args.raw_dir)
+        print(json.dumps(result, allow_nan=False))
+        return 0 if result["execution_ready"] else 1
     if args.worker:
         if not args.execute_authorized:
             parser.error("Explicit supervised worker approval required")
@@ -1259,21 +1486,37 @@ def main(argv=None):
     if not args.execute_authorized:
         if args.create_attempt or args.resume_attempt:
             parser.error("No allocation without execution approval")
-        print(json.dumps(preflight(args.raw_dir, phase=args.phase, reviewed_pilot=args.review_pilot_sha), allow_nan=False))
+        if args.attempt_id is None:
+            report = preflight(args.raw_dir, phase=args.phase, reviewed_pilot=args.review_pilot_sha)
+        else:
+            report = preflight(
+                args.raw_dir, phase=args.phase, reviewed_pilot=args.review_pilot_sha,
+                attempt_id=args.attempt_id,
+            )
+        print(json.dumps(report, allow_nan=False))
         return 0
     if args.raw_dir is None:
         parser.error("Approved read-only FD003 source required")
+    kwargs = {}
+    if args.attempt_id is not None:
+        kwargs["attempt_id"] = args.attempt_id
     result = run(
         args.raw_dir, args.phase, execute_authorized=True, create=args.create_attempt,
-        resume=args.resume_attempt, reviewed_pilot=args.review_pilot_sha,
+        resume=args.resume_attempt, reviewed_pilot=args.review_pilot_sha, **kwargs,
     )
     print(json.dumps(result, allow_nan=False))
     return 0
 
 
-def phase_binding(base, phase, reviewed_pilot=None):
-    matrix(phase)
+def phase_binding(base, phase, reviewed_pilot=None, attempt_id=None):
+    attempt = _validate_attempt_selection(phase, attempt_id)
     result = {**base, "phase": phase}
+    if attempt == "attempt-2":
+        result.update(
+            attempt_id=attempt,
+            attempt_1_reference=verify_attempt_1_reference(),
+        )
+        return result
     if phase == "full":
         reference = finalized_pilot(base)
         if reviewed_pilot != reference["finalized_sha256"]:
@@ -1285,7 +1528,10 @@ def phase_binding(base, phase, reviewed_pilot=None):
 
 def create_phase(binding, shared, *, clock=None):
     phase = binding["phase"]
-    out, claim, lock = paths(phase)
+    attempt = _validate_attempt_selection(phase, binding.get("attempt_id"))
+    if attempt == "attempt-2":
+        _verify_attempt_2_binding(binding)
+    out, claim, lock = paths(phase, attempt) if attempt is not None else paths(phase)
     if not isinstance(shared, legacy.ExecutionLock) or not shared.held or shared.path != lock:
         raise RuntimeError("Held global execution lock required")
     if out.exists() or claim.exists():
@@ -1317,7 +1563,10 @@ def create_phase(binding, shared, *, clock=None):
 
 def read_phase(binding, *, worker_key=None, finalized=False, clock=None):
     phase = binding["phase"]
-    out, claim_path, _ = paths(phase)
+    attempt = _validate_attempt_selection(phase, binding.get("attempt_id"))
+    if attempt == "attempt-2":
+        _verify_attempt_2_binding(binding)
+    out, claim_path, _ = paths(phase, attempt) if attempt is not None else paths(phase)
     if not out.is_dir() or not claim_path.is_file() or not (out / "budget.json").is_file() or list(out.glob("*.pending")):
         raise RuntimeError("Missing/incomplete phase state; no recreation")
     for p in (claim_path, out / "budget.json"):
@@ -1477,8 +1726,9 @@ def controls(resources, cap):
         raise RuntimeError("Worker deadline/resource/cleanup failure")
 
 
-def preflight(raw_dir=None, interpreter=None, phase="pilot", reviewed_pilot=None):
+def preflight(raw_dir=None, interpreter=None, phase="pilot", reviewed_pilot=None, attempt_id=None):
     c = load_config()
+    attempt = _validate_attempt_selection(phase, attempt_id)
     hardware = legacy.preflight(c)
     reasons = list(hardware["stop_reasons"])
     free = shutil.disk_usage(ROOT).free
@@ -1494,8 +1744,12 @@ def preflight(raw_dir=None, interpreter=None, phase="pilot", reviewed_pilot=None
             reasons.append("training_dataset_not_supplied")
         else:
             load_training_protocol(raw_dir)
-        binding = phase_binding(base, phase, reviewed_pilot)
-        out, claim, _ = paths(phase)
+        binding = (
+            phase_binding(base, phase, reviewed_pilot)
+            if attempt is None else
+            phase_binding(base, phase, reviewed_pilot, attempt_id=attempt)
+        )
+        out, claim, _ = paths(phase, attempt) if attempt is not None else paths(phase)
         remaining = c[phase + "_budget_seconds"]
         required = sum(cap + 5 for _, _, cap in matrix(phase))
         if out.exists() or claim.exists():
@@ -1543,6 +1797,7 @@ def preflight(raw_dir=None, interpreter=None, phase="pilot", reviewed_pilot=None
     return {
         **hardware, "disk_free_bytes": free, "stop_reasons": reasons,
         "execution_ready": not reasons, "phase": phase,
+        **({"attempt_id": attempt} if attempt is not None else {}),
         "remaining_seconds": remaining, "required_seconds": required,
         "startup_probe": startup_probe_report,
         "training_executed": False, "ram_enforcement": "monitoring-only",
@@ -1681,8 +1936,13 @@ def worker(scratch, *, execute_authorized=False):
         base = spec["base_binding"]
         phase = spec["phase"]
         reviewed = spec.get("reviewed_pilot")
+        attempt_id = spec.get("attempt_id")
         static_integrity(base)
-        bound_base = phase_binding(base, phase, reviewed)
+        bound_base = (
+            phase_binding(base, phase, reviewed)
+            if attempt_id is None else
+            phase_binding(base, phase, reviewed, attempt_id=attempt_id)
+        )
         out, binding, ledger = read_phase(bound_base, worker_key=spec["key"])
         if scratch.parent != out or Path.cwd().resolve() != scratch:
             raise ValueError("Worker outside its claimed private directory")

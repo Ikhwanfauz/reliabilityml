@@ -76,17 +76,36 @@ Default CLI is read-only preflight. Real execution requires explicit authorizati
 | Phase | Cases | Namespace | Budget | Per-case caps |
 | --- | --- | --- | ---: | --- |
 | Pilot | Fold 1: `lstm32`, `gru32`, `rf-matched` | `evidence/m02-d-fd003-v1-pilot` + claim | 1,200 s | neural 360 s, RF 120 s |
+| Pilot Attempt 2 | Fold 1: `lstm32`, `gru32`, `rf-matched` | `evidence/m02-d-fd003-v1-pilot-attempt-2` + claim | 1,200 s | neural 360 s, RF 120 s |
 | Full | Folds 1-3 × three families = 9 cases | `evidence/m02-d-fd003-v1-full` + claim | 4,500 s | neural 600 s, RF 120 s |
 
-Both phases use the shared exclusive execution lock
-`evidence/m02-b-execution.lock`, persistent one-time claims, non-refundable
-reservations, deadline/clock-rollback checks, exclusive creation or intact
-resume, and fail-closed restart protection. Pilot results are capacity evidence
-only (`ranking: null`); full requires separate CEO approval, the exact finalized
-pilot hash and a passing projection. Continuation and cleanup use the existing
-Windows Job Object supervisor with CPU affinity/thread pools limited to four,
-TensorFlow CPU-only isolation, GPU visibility disabled, fresh RAM/CPU/disk
-preflight per case and descendant cleanup. RAM is monitored, not OS-capped.
+All phases share the exclusive execution lock `evidence/m02-b-execution.lock`.
+Each phase/attempt uses a persistent one-time claim (`O_EXCL` creation),
+non-refundable reservations, deadline/clock-rollback checks, exclusive creation
+or intact resume, and fail-closed restart protection. Pilot results are
+capacity evidence only (`ranking: null`); full requires separate CEO approval,
+the exact finalized pilot hash and a passing projection. Continuation and
+cleanup use the existing Windows Job Object supervisor with CPU
+affinity/thread pools limited to four, TensorFlow CPU-only isolation, GPU
+visibility disabled, fresh RAM/CPU/disk preflight per case and descendant
+cleanup. RAM is monitored, not OS-capped.
+
+### Separate one-time Attempt 2 pilot
+
+`--attempt-id attempt-2` selects only the fixed pilot namespace
+`evidence/m02-d-fd003-v1-pilot-attempt-2` and its claim. Attempt 1 claim,
+budget and failure evidence are never modified. Before Attempt 2 is bound or
+reused, the raw claim and Attempt 1 evidence bytes and exact Attempt 1 file set
+are verified against fixed SHA-256 anchors; it never substitutes the old
+source-bound `read_phase` verification. The Attempt 2 binding records
+`attempt_id` and the immutable Attempt 1 audit reference while keeping the
+frozen dataset, splits, model/protocol settings, deadlines and resource limits
+unchanged. Duplicate, corrupt, expired, interrupted or anchor-changed Attempt 2
+state fails closed without recreation. Attempt 2 is limited to pilot execution:
+full FD003 remains blocked until separately reviewed support for a finalized
+Attempt 2 pilot reference exists and is explicitly approved, with no automatic
+pilot-to-full continuation. The CLI `--attempt-id` flag is therefore rejected
+for the full phase.
 
 ## Pre-claim TensorFlow CPU startup probe
 
@@ -109,6 +128,18 @@ are fail-closed: preflight reports `tensorflow_startup_probe_failed` and no
 claim, budget or phase namespace is created. A probe result is not accepted on
 unverified data; the probe report is part of the read-only preflight output and
 is not persisted into successful case schemas.
+
+### Standalone startup-probe CLI
+
+`--startup-probe-only` is a default-safe standalone diagnostic path that runs
+only the existing supervised CPU-only startup probe. It requires normal
+hardware, disk and integrity gates to pass, uses the same bounded timeout,
+at-most-four thread configuration and descendant cleanup, and prints the JSON
+probe report. It exits `0` only when `execution_ready` is true and the probe
+report is a verified `PASS` with no failure or stop reasons; otherwise it exits
+`1`. It is read-only: it creates no claim, budget, phase namespace, lock or
+evidence, and it rejects combination with execution, allocation, review,
+attempt or worker flags. The normal default CLI remains read-only preflight.
 
 ## Worker failure diagnostics
 
@@ -141,9 +172,14 @@ fixtures and mocked model fitting only. They check frozen split/endpoint replay,
 feature consistency and FD001 differences, engine/future-cycle leakage,
 train-only selection/scaling, inner validation and fresh refit, matched
 endpoints, budget/namespace separation, hash tampering, restart, timeout and
-cleanup. They also cover bounded/sanitized worker diagnostics, safe handling of
-missing/invalid scratch diagnostics, supervisor-field preservation, FAIL report
-persistence before scratch cleanup, probe PASS and fail-closed paths, and
-post-import 4 GiB RAM/CPU/disk rechecks using a fake TensorFlow module and mocked
-supervisor (no live TensorFlow startup probe). No synthetic test fits real data
+cleanup. They also cover Attempt 1 raw-byte anchors and exact file set, the
+isolated Attempt 2 namespace/claim/budget/shared-lock binding, duplicate,
+corrupt, expired and interrupted state fail-closed behavior, Attempt 2 worker
+spec propagation and full-phase blocking, standalone probe CLI PASS/FAIL and
+gate safety with no evidence creation, and bounded/sanitized worker
+diagnostics, safe handling of missing/invalid scratch diagnostics,
+supervisor-field preservation, FAIL report persistence before scratch cleanup,
+probe PASS and fail-closed paths, and post-import 4 GiB RAM/CPU/disk rechecks
+using a fake TensorFlow module and mocked supervisor (no live TensorFlow
+startup probe and no Attempt 2 execution). No synthetic test fits real data
 or touches official-test labels.

@@ -1039,9 +1039,15 @@ def test_train_neural_rejects_incomplete_nonfinite_history_or_predictions(failur
         runner.train_neural(arrays, "lstm32", phase, execute_authorized=True, tf_module=tf)
 
 def setup_phase(monkeypatch, tmp_path, phase="pilot", case="lstm32", fold=1, *,
-                base=None, identity=None, arrays=None, reserve=True, write_spec=True):
+                base=None, identity=None, arrays=None, reserve=True, write_spec=True,
+                attempt_id=None):
     monkeypatch.setattr(runner, "ROOT", tmp_path)
     monkeypatch.setattr(runner, "static_integrity", lambda binding: None)
+    attempt_reference = None
+    if attempt_id is not None:
+        if attempt_id != "attempt-2" or phase != "pilot":
+            raise ValueError("Synthetic Attempt 2 setup is pilot-only")
+        attempt_reference = runner.verify_attempt_1_reference()
     pilot_reference = {
         "finalized_sha256": "f" * 64, "budget_sha256": "b" * 64,
         "summary_sha256": "s" * 64, "claim_sha256": "c" * 64,
@@ -1052,19 +1058,28 @@ def setup_phase(monkeypatch, tmp_path, phase="pilot", case="lstm32", fold=1, *,
         lambda base: {**pilot_reference, "reports": []},
     )
     monkeypatch.setattr(runner, "capacity_projection", lambda reports: {"synthetic": True})
-    monkeypatch.setattr(
-        runner, "phase_binding",
-        lambda b, p, reviewed=None: {
+
+    def synthetic_phase_binding(b, p, reviewed=None, attempt_id=None):
+        result = {
             **b, "phase": p,
             **({"pilot_reference": pilot_reference} if p == "full" else {}),
-        },
-    )
+        }
+        if attempt_id is not None:
+            if attempt_id != "attempt-2" or p != "pilot" or attempt_reference is None:
+                raise ValueError("Unsupported synthetic Attempt 2 binding")
+            result.update(
+                attempt_id=attempt_id, attempt_1_reference=attempt_reference,
+            )
+        return result
+
+    monkeypatch.setattr(runner, "phase_binding", synthetic_phase_binding)
     base = copy.deepcopy({"synthetic": True} if base is None else base)
-    binding = {
-        **base, "phase": phase,
-        **({"pilot_reference": pilot_reference} if phase == "full" else {}),
-    }
-    out_paths = runner.paths(phase)
+    binding = (
+        synthetic_phase_binding(base, phase)
+        if attempt_id is None else
+        synthetic_phase_binding(base, phase, attempt_id=attempt_id)
+    )
+    out_paths = runner.paths(phase, attempt_id) if attempt_id is not None else runner.paths(phase)
     arrays = base_arrays() if arrays is None else arrays
     identity = make_identity() if identity is None else identity
     key = runner.case_key(case, fold)
@@ -1085,14 +1100,17 @@ def setup_phase(monkeypatch, tmp_path, phase="pilot", case="lstm32", fold=1, *,
                 budget.data["cases"][key]["transfer_sha256"] = digest
                 budget.checkpoint()
                 if write_spec:
-                    legacy.atomic_json(scratch / "spec.json", {
+                    spec = {
                         "base_binding": base, "phase": phase, "key": key,
                         "transfer_sha256": digest, "reviewed_pilot": None,
-                    })
+                    }
+                    if attempt_id is not None:
+                        spec["attempt_id"] = attempt_id
+                    legacy.atomic_json(scratch / "spec.json", spec)
     return SimpleNamespace(
         base=base, binding=binding, bound=bound, out=out, key=key, case=case,
         fold=fold, phase=phase, identity=identity, arrays=arrays, scratch=scratch,
-        digest=digest,
+        digest=digest, attempt_id=attempt_id, attempt_1_reference=attempt_reference,
     )
 
 
@@ -2745,12 +2763,18 @@ def install_run_harness(monkeypatch, tmp_path, *, worker=None):
 
     monkeypatch.setattr(runner.legacy, "preflight", hardware_preflight)
 
-    def phase_preflight(raw_dir, interpreter=None, phase="pilot", reviewed_pilot=None):
-        state["preflight_calls"].append({
+    def phase_preflight(raw_dir, interpreter=None, phase="pilot", reviewed_pilot=None, attempt_id=None):
+        call = {
             "raw_dir": Path(raw_dir), "interpreter": interpreter, "phase": phase,
             "reviewed_pilot": reviewed_pilot,
-        })
-        return {"execution_ready": True, "stop_reasons": [], "phase": phase}
+        }
+        if attempt_id is not None:
+            call["attempt_id"] = attempt_id
+        state["preflight_calls"].append(call)
+        report = {"execution_ready": True, "stop_reasons": [], "phase": phase}
+        if attempt_id is not None:
+            report["attempt_id"] = attempt_id
+        return report
 
     monkeypatch.setattr(runner, "preflight", phase_preflight)
     monkeypatch.setattr(
@@ -4058,3 +4082,733 @@ def test_startup_probe_cleanup_failure_fails_closed(tmp_path, monkeypatch):
     message = result["failure"]["message"]
     assert "C:\\" not in message and "Secret User" not in message and "abc123" not in message
     assert len(message) <= runner.MAX_ERROR_MESSAGE_CHARS
+
+
+def install_attempt_1_anchors(root):
+    """Copy immutable Attempt 1 audit bytes into an isolated synthetic root."""
+    source = Path(__file__).resolve().parents[1] / "evidence"
+    evidence = Path(root) / "evidence"
+    out = evidence / runner.ATTEMPT_1_DIRECTORY
+    out.mkdir(parents=True, exist_ok=True)
+    for relative in (
+        runner.ATTEMPT_1_CLAIM,
+        runner.ATTEMPT_1_DIRECTORY + "/budget.json",
+        runner.ATTEMPT_1_DIRECTORY + "/lstm32-f1.json",
+    ):
+        (evidence / relative).write_bytes((source / relative).read_bytes())
+    return out, evidence / runner.ATTEMPT_1_CLAIM
+
+
+def test_attempt_1_reference_verifies_raw_bytes_and_exact_file_set(tmp_path, monkeypatch):
+    expected = {
+        "namespace": runner.ATTEMPT_1_DIRECTORY,
+        "claim_sha256": "37b34351c97a73e7aa1fce6527f4111cd86a0a7ad48af44b5bb78883b0ce3ebd",
+        "budget_sha256": "6cf4b3766194b459e337c490dc6dc5652835a7f90826f6a58056b64a45fc62e4",
+        "failure_sha256": "26572391f70d66bd1636a76fddd42aad90ef80d599f5253b3953aef9aa901e5f",
+        "file_sha256": {
+            "budget.json": "6cf4b3766194b459e337c490dc6dc5652835a7f90826f6a58056b64a45fc62e4",
+            "lstm32-f1.json": "26572391f70d66bd1636a76fddd42aad90ef80d599f5253b3953aef9aa901e5f",
+        },
+    }
+    assert runner.ATTEMPT_1_CLAIM_SHA256 == expected["claim_sha256"]
+    assert runner.ATTEMPT_1_FILE_SHA256 == expected["file_sha256"]
+    assert runner.verify_attempt_1_reference() == expected
+
+    out, claim = install_attempt_1_anchors(tmp_path)
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    assert runner.verify_attempt_1_reference() == expected
+    original_claim = claim.read_bytes()
+    original_budget = (out / "budget.json").read_bytes()
+    original_failure = (out / "lstm32-f1.json").read_bytes()
+
+    extra = out / "extra.json"
+    extra.write_text("{}")
+    with pytest.raises(ValueError, match="file set changed"):
+        runner.verify_attempt_1_reference()
+    extra.unlink()
+
+    (out / "budget.json").unlink()
+    with pytest.raises(ValueError, match="file set changed"):
+        runner.verify_attempt_1_reference()
+    (out / "budget.json").write_bytes(original_budget)
+
+    claim.write_bytes(original_claim + b"\n")
+    with pytest.raises(ValueError, match="claim byte integrity mismatch"):
+        runner.verify_attempt_1_reference()
+    claim.write_bytes(original_claim)
+
+    (out / "budget.json").write_bytes(original_budget + b" ")
+    with pytest.raises(ValueError, match="byte integrity mismatch"):
+        runner.verify_attempt_1_reference()
+    (out / "budget.json").write_bytes(original_budget)
+
+    (out / "lstm32-f1.json").write_bytes(original_failure + b" ")
+    with pytest.raises(ValueError, match="byte integrity mismatch"):
+        runner.verify_attempt_1_reference()
+    (out / "lstm32-f1.json").write_bytes(original_failure)
+
+    assert runner.verify_attempt_1_reference() == expected
+    assert claim.read_bytes() == original_claim
+    assert (out / "budget.json").read_bytes() == original_budget
+    assert (out / "lstm32-f1.json").read_bytes() == original_failure
+
+
+def test_attempt_2_namespace_binding_claim_and_shared_lock(tmp_path, monkeypatch):
+    out1, claim1 = install_attempt_1_anchors(tmp_path)
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    reference = runner.verify_attempt_1_reference()
+    base = {"synthetic": True}
+    one_out, one_claim, one_lock = runner.paths("pilot")
+    two_out, two_claim, two_lock = runner.paths("pilot", attempt_id="attempt-2")
+    full_out, full_claim, full_lock = runner.paths("full")
+
+    assert two_out == tmp_path / "evidence/m02-d-fd003-v1-pilot-attempt-2"
+    assert two_claim == tmp_path / "evidence/m02-d-fd003-v1-pilot-attempt-2.claim.json"
+    assert two_out.name == runner.ATTEMPT_2_DIRECTORY
+    assert one_lock == two_lock == full_lock == tmp_path / "evidence/m02-b-execution.lock"
+    assert two_out != one_out and two_out != full_out
+    assert two_claim != one_claim and two_claim != full_claim
+
+    with pytest.raises(ValueError, match="limited to the pilot phase"):
+        runner.paths("full", "attempt-2")
+    for invalid in ("attempt-1", "attempt-3"):
+        with pytest.raises(ValueError, match="Only separately authorized attempt-2"):
+            runner.paths("pilot", invalid)
+    with pytest.raises(ValueError, match="limited to the pilot phase"):
+        runner.phase_binding(base, "full", attempt_id="attempt-2")
+
+    binding = runner.phase_binding(base, "pilot", attempt_id="attempt-2")
+    assert binding == {
+        **base, "phase": "pilot", "attempt_id": "attempt-2",
+        "attempt_1_reference": reference,
+    }
+    assert base == {"synthetic": True}
+    attempt1_before = snapshot_phase(out1, claim1)
+
+    other = legacy.ExecutionLock(tmp_path / "other.lock")
+    with legacy.ExecutionLock(two_lock) as shared:
+        with pytest.raises(RuntimeError, match="Held global execution lock required"):
+            runner.create_phase(binding, other, clock=lambda: 1000.0)
+        assert not two_out.exists() and not two_claim.exists()
+        created, bound = runner.create_phase(binding, shared, clock=lambda: 1000.0)
+        assert created == two_out
+        assert bound == {**binding, "claim_sha256": legacy.byte_hash(two_claim)}
+        assert json.loads(two_claim.read_text()) == {
+            "version": 1, "phase": "pilot", "started": 1000.0,
+            "budget_seconds": 1200, "binding": binding,
+        }
+        ledger = json.loads((two_out / "budget.json").read_text())
+        assert ledger == {
+            "version": 1, "binding": bound, "started": 1000.0,
+            "last_seen": 1000.0, "reserved_seconds": 0, "cases": {},
+        }
+        assert {path.name for path in two_out.iterdir()} == {"budget.json"}
+        before = snapshot_phase(two_out, two_claim)
+        with pytest.raises(FileExistsError):
+            runner.create_phase(binding, shared, clock=lambda: 2000.0)
+        assert snapshot_phase(two_out, two_claim) == before
+        assert runner.read_phase(binding, clock=lambda: 1000.0) == (
+            two_out, bound, ledger,
+        )
+
+    assert snapshot_phase(out1, claim1) == attempt1_before
+    assert not full_out.exists() and not full_claim.exists()
+
+
+def test_attempt_2_read_phase_fails_closed_for_corrupt_expired_interrupted_and_changed_anchor(
+    tmp_path, monkeypatch,
+):
+    out1, _ = install_attempt_1_anchors(tmp_path)
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    base = {"synthetic": True}
+    binding = runner.phase_binding(base, "pilot", attempt_id="attempt-2")
+    out, claim, lock = runner.paths("pilot", "attempt-2")
+    clock = Clock()
+    clock.now = 1000.0
+
+    with legacy.ExecutionLock(lock) as shared:
+        out, bound = runner.create_phase(binding, shared, clock=clock.wall)
+        assert runner.read_phase(binding, clock=lambda: 1000.0)[0] == out
+        snapshot = snapshot_phase(out, claim)
+        with pytest.raises(FileExistsError):
+            runner.create_phase(binding, shared, clock=lambda: 2000.0)
+        assert snapshot_phase(out, claim) == snapshot
+
+        with pytest.raises(ValueError, match="Attempt 1 audit reference changed"):
+            runner.read_phase({
+                **binding,
+                "attempt_1_reference": {
+                    **binding["attempt_1_reference"], "claim_sha256": "0" * 64,
+                },
+            }, clock=lambda: 1000.0)
+        with pytest.raises(ValueError):
+            runner.read_phase({**binding, "phase": "full"}, clock=lambda: 1000.0)
+
+        anchor_budget = out1 / "budget.json"
+        original_anchor = anchor_budget.read_bytes()
+        anchor_budget.write_bytes(original_anchor + b" ")
+        with pytest.raises(ValueError, match="Attempt 1 evidence byte integrity mismatch"):
+            runner.read_phase(binding, clock=lambda: 1000.0)
+        anchor_budget.write_bytes(original_anchor)
+
+        original_claim = claim.read_bytes()
+        claim.write_bytes(original_claim + b" ")
+        with pytest.raises(ValueError, match="Ledger/claim mismatch"):
+            runner.read_phase(binding, clock=lambda: 1000.0)
+        claim.write_bytes(original_claim)
+
+        ledger_path = out / "budget.json"
+        original_ledger = ledger_path.read_bytes()
+        ledger_path.write_text("{broken")
+        with pytest.raises(ValueError):
+            runner.read_phase(binding, clock=lambda: 1000.0)
+        ledger_path.write_bytes(original_ledger)
+
+        pending = out / "budget.json.pending"
+        pending.write_text("partial")
+        with pytest.raises(RuntimeError, match="Missing/incomplete phase state"):
+            runner.read_phase(binding, clock=lambda: 1000.0)
+        pending.unlink()
+
+        with pytest.raises(RuntimeError, match="Phase expired or clock invalid"):
+            runner.read_phase(binding, clock=lambda: 2200.0)
+        with pytest.raises(RuntimeError, match="Phase expired or clock invalid"):
+            runner.read_phase(binding, clock=lambda: 999.0)
+
+        with runner.DLBudget(
+            out, bound, execution_lock=shared, require_existing=True,
+            clock=clock.wall, monotonic=clock.monotonic,
+        ) as budget:
+            budget.begin("lstm32-f1", 360)
+            with pytest.raises(RuntimeError, match="Failed/interrupted fit blocks restart"):
+                runner.read_phase(binding, clock=lambda: 1000.0)
+            active = runner.read_phase(
+                binding, worker_key="lstm32-f1", clock=lambda: 1000.0,
+            )
+            assert active[0] == out
+            assert active[2]["cases"]["lstm32-f1"]["status"] == "RUNNING"
+            budget.finish("lstm32-f1", "FAIL", "b" * 64)
+        for worker_key in (None, "lstm32-f1"):
+            with pytest.raises(RuntimeError, match="Failed/interrupted fit blocks restart"):
+                runner.read_phase(binding, worker_key=worker_key, clock=lambda: 1000.0)
+
+
+def test_run_attempt_2_pilot_is_isolated_bound_and_does_not_unlock_full(
+    tmp_path, monkeypatch,
+):
+    state = install_run_harness(monkeypatch, tmp_path)
+    out1, claim1 = install_attempt_1_anchors(tmp_path)
+    source, base, config = state["source"], state["base"], state["config"]
+    reference = runner.verify_attempt_1_reference()
+    attempt1_before = snapshot_phase(out1, claim1)
+    two_out, two_claim, _ = runner.paths("pilot", attempt_id="attempt-2")
+    full_out, full_claim, _ = runner.paths("full")
+
+    summary = runner.run(
+        source, "pilot", execute_authorized=True, create=True, attempt_id="attempt-2",
+    )
+    expected_binding = {
+        **base, "phase": "pilot", "attempt_id": "attempt-2",
+        "attempt_1_reference": reference,
+    }
+    expected_bound = {**expected_binding, "claim_sha256": legacy.byte_hash(two_claim)}
+    keys = {f"{case}-f1" for case in runner.CASES}
+    assert summary["phase"] == "pilot" and summary["attempt_id"] == "attempt-2"
+    assert summary["ranking"] is None
+    assert summary["use"] == config["pilot_use"]
+    assert summary["evaluation_scope"] == config["evaluation_scope"]
+    assert summary["case_count"] == len(runner.CASES)
+    assert summary["full_requires_separate_approval_and_resource_review"] is True
+    assert summary["reserved_seconds"] == 855
+    assert 0 < summary["remaining_at_summary_seconds"] <= 1200
+    assert summary["reproducibility"] == expected_bound
+    assert set(summary["pilot_result_sha256"]) == keys
+    assert set(summary["case_result_sha256"]) == keys
+    for key in keys:
+        assert summary["case_result_sha256"][key] == legacy.byte_hash(
+            two_out / (key + ".json")
+        )
+        report = json.loads((two_out / (key + ".json")).read_text())
+        assert report["status"] == "PASS" and report["phase"] == "pilot"
+        assert report["reproducibility"] == expected_bound
+    assert {path.name for path in two_out.glob("*.json")} == {
+        "budget.json", "summary.json", "finalized.json",
+        *(key + ".json" for key in keys),
+    }
+    assert not list(two_out.glob("*.pending"))
+    claim_data = json.loads(two_claim.read_text())
+    assert claim_data == {
+        "version": 1, "phase": "pilot", "started": claim_data["started"],
+        "budget_seconds": 1200, "binding": expected_binding,
+    }
+    assert json.loads((two_out / "summary.json").read_text()) == summary
+    assert snapshot_phase(out1, claim1) == attempt1_before
+    assert {path.name for path in out1.iterdir()} == set(runner.ATTEMPT_1_FILE_SHA256)
+    assert [call["case"] for call in state["worker_calls"]] == list(runner.CASES)
+    for call in state["worker_calls"]:
+        assert call["fold"] == 1 and call["binding"] == expected_bound
+        assert call["reviewed_pilot"] is None
+    assert state["preflight_calls"] == [{
+        "raw_dir": source.resolve(), "interpreter": state["interpreter"],
+        "phase": "pilot", "reviewed_pilot": None, "attempt_id": "attempt-2",
+    }]
+    read_out, _, data = runner.read_phase(expected_binding, finalized=True)
+    assert read_out == two_out and set(data["cases"]) == keys
+
+    two_before = snapshot_phase(two_out, two_claim)
+    with pytest.raises(FileExistsError):
+        runner.run(
+            source, "pilot", execute_authorized=True, create=True,
+            attempt_id="attempt-2",
+        )
+    assert snapshot_phase(two_out, two_claim) == two_before
+    assert len(state["worker_calls"]) == 3
+
+    with pytest.raises(ValueError, match="Attempt 2 is limited to the pilot phase"):
+        runner.run(
+            source, "full", execute_authorized=True, create=True,
+            attempt_id="attempt-2",
+        )
+    assert not full_out.exists() and not full_claim.exists()
+    with pytest.raises((ValueError, RuntimeError)):
+        runner.run(
+            source, "full", execute_authorized=True, create=True,
+            reviewed_pilot=legacy.byte_hash(two_out / "finalized.json"),
+        )
+    assert not full_out.exists() and not full_claim.exists()
+    assert len(state["worker_calls"]) == 3
+    assert snapshot_phase(two_out, two_claim) == two_before
+    assert snapshot_phase(out1, claim1) == attempt1_before
+
+
+def test_run_case_worker_attempt_2_propagates_attempt_id_in_spec_only(tmp_path, monkeypatch):
+    from reliabilityml import evaluation_supervisor as supervisor
+
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    arrays = base_arrays()
+    identity = make_identity()
+    base = {"base": True}
+    binding = {"phase": "pilot", "attempt_id": "attempt-2", "synthetic": True}
+    out = tmp_path / "phase-out"
+    out.mkdir()
+    clock = Clock()
+    interpreter = tmp_path / "tf-python.exe"
+    captured = {}
+
+    def fake_supervise(command, *, cwd, environment, timeout, threads):
+        scratch = Path(cwd)
+        captured["spec"] = json.loads((scratch / "spec.json").read_text())
+        write_fake_worker_output(scratch, "pilot", "lstm32", 1, None)
+        return resource(cap=360)
+
+    monkeypatch.setattr(supervisor, "supervise", fake_supervise)
+    key = "lstm32-f1"
+    with runner.DLBudget(
+        out, binding, clock=clock.wall, monotonic=clock.monotonic,
+    ) as budget:
+        budget.begin(key, 360)
+        result, predictions = runner.run_case_worker(
+            arrays, identity, base, binding, "lstm32", 1, out, budget,
+            interpreter, reviewed_pilot={"reviewed": True},
+        )
+        digest = budget.data["cases"][key]["transfer_sha256"]
+    assert captured["spec"] == {
+        "base_binding": base, "phase": "pilot", "key": key,
+        "transfer_sha256": digest, "reviewed_pilot": {"reviewed": True},
+        "attempt_id": "attempt-2",
+    }
+    assert result["status"] == "PASS" and predictions is None
+    assert list(out.glob("scratch-*")) == []
+
+
+def test_worker_attempt_2_uses_attempt_id_and_bound_reference(tmp_path, monkeypatch):
+    install_attempt_1_anchors(tmp_path)
+    base = {"tensorflow_interpreter_sha256": legacy.byte_hash(sys.executable)}
+    state = setup_phase(
+        monkeypatch, tmp_path, phase="pilot", case="lstm32", base=base,
+        attempt_id="attempt-2",
+    )
+    original_binding = runner.phase_binding
+    calls = []
+
+    def spy(binding, phase, reviewed=None, attempt_id=None):
+        calls.append(attempt_id)
+        if attempt_id is None:
+            return original_binding(binding, phase, reviewed)
+        return original_binding(binding, phase, reviewed, attempt_id=attempt_id)
+
+    monkeypatch.setattr(runner, "phase_binding", spy)
+    monkeypatch.chdir(state.scratch)
+    (state.scratch / "transfer.json").write_bytes(b"{broken")
+    with pytest.raises(ValueError, match="Transfer manifest hash/size mismatch"):
+        runner.worker(state.scratch, execute_authorized=True)
+    assert calls == ["attempt-2"]
+    assert_worker_error_file(state.scratch, "transfer_validation")
+    assert state.binding["attempt_id"] == "attempt-2"
+    assert state.binding["attempt_1_reference"] == state.attempt_1_reference
+    assert state.attempt_1_reference == runner.verify_attempt_1_reference()
+
+
+def test_startup_probe_only_passes_cpu_and_ram_gates_read_only(tmp_path, monkeypatch):
+    config = runner.load_config()
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    interpreter = tmp_path / "python.exe"
+    interpreter.write_bytes(b"synthetic")
+    hardware = valid_probe_hardware(
+        config,
+        available_ram_bytes=config["minimum_available_ram_bytes"] + 4096,
+        memory_load_percent=10.0, cpu_busy_percent=5.0,
+        available_logical_cpus=4, gpu_used=False,
+    )
+    base_calls, protocol_calls = [], []
+    monkeypatch.setattr(
+        runner, "base_binding",
+        lambda interp: base_calls.append(interp) or {"synthetic": True},
+    )
+    monkeypatch.setattr(
+        runner, "load_training_protocol",
+        lambda source: protocol_calls.append(Path(source)) or (None, {}),
+    )
+    monkeypatch.setattr(runner.legacy, "preflight", lambda c: copy.deepcopy(hardware))
+    disk_free = config["minimum_disk_free_bytes"] + 1024
+    monkeypatch.setattr(
+        runner.shutil, "disk_usage", lambda path: SimpleNamespace(free=disk_free),
+    )
+    probe_report = probe_pass_report()
+    probe = Mock(return_value=probe_report)
+    monkeypatch.setattr(runner, "startup_probe", probe)
+
+    result = runner.startup_probe_only(interpreter=interpreter, raw_dir=raw)
+    assert base_calls == [interpreter]
+    assert protocol_calls == [raw]
+    probe.assert_called_once_with(interpreter)
+    assert result["execution_ready"] is True
+    assert result["stop_reasons"] == []
+    assert result["mode"] == "startup_probe_only"
+    assert result["training_executed"] is False
+    assert result["startup_probe"] == probe_report
+    assert result["disk_free_bytes"] == disk_free
+    assert result["gpu_used"] is False
+    assert result["available_ram_bytes"] == hardware["available_ram_bytes"]
+    assert result["ram_enforcement"] == config["ram_enforcement"]
+    assert result["evaluation_scope"] == config["evaluation_scope"]
+    assert result["feature_selection"] == "fit_fold_nonconstant_v1"
+    assert not (tmp_path / "evidence").exists()
+
+    second = runner.startup_probe_only(interpreter=interpreter)
+    assert protocol_calls == [raw]
+    assert second["execution_ready"] is True
+    assert probe.call_count == 2
+    assert not (tmp_path / "evidence").exists()
+
+
+@pytest.mark.parametrize(
+    "mode,expected_reason",
+    [
+        ("low_ram", "low_available_ram"),
+        ("unknown_ram", "available_ram_unknown"),
+        ("unknown_load", "memory_load_unknown"),
+        ("unknown_cpu", "cpu_pressure_or_unknown"),
+        ("no_cpu", "no_available_cpu"),
+        ("gpu_used", "gpu_isolation_unverified"),
+        ("hardware_blocked", "hardware_preflight_blocked"),
+        ("hardware_exception", "hardware_controls_unavailable"),
+        ("low_disk", "insufficient_disk"),
+        ("invalid_disk", "disk_reading_invalid"),
+        ("disk_exception", "disk_controls_unavailable"),
+        ("integrity_failure", "protocol_runtime_or_integrity_unverified:RuntimeError"),
+    ],
+)
+def test_startup_probe_only_blocks_on_hardware_disk_or_integrity_failures(
+    mode, expected_reason, tmp_path, monkeypatch,
+):
+    config = runner.load_config()
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    interpreter = tmp_path / "python.exe"
+    interpreter.write_bytes(b"synthetic")
+    hardware = valid_probe_hardware(
+        config,
+        available_ram_bytes=8 * 1024**3,
+        available_logical_cpus=4, gpu_used=False,
+    )
+    if mode == "low_ram":
+        hardware["available_ram_bytes"] = config["minimum_available_ram_bytes"] - 1
+    elif mode == "unknown_ram":
+        hardware["available_ram_bytes"] = None
+    elif mode == "unknown_load":
+        hardware["memory_load_percent"] = None
+    elif mode == "unknown_cpu":
+        hardware["cpu_busy_percent"] = None
+    elif mode == "no_cpu":
+        hardware["available_logical_cpus"] = 0
+    elif mode == "gpu_used":
+        hardware["gpu_used"] = True
+    elif mode == "hardware_blocked":
+        hardware = {
+            "execution_ready": False, "stop_reasons": ["low_available_ram"],
+            "gpu_used": False, "available_ram_bytes": 8 * 1024**3,
+        }
+
+    def hardware_gate(c):
+        if mode == "hardware_exception":
+            raise RuntimeError("hardware controls unavailable")
+        return copy.deepcopy(hardware)
+
+    def base_gate(interp):
+        if mode == "integrity_failure":
+            raise RuntimeError(
+                "changed at C:\\Users\\Secret User\\src token=abc123"
+            )
+        return {"synthetic": True}
+
+    monkeypatch.setattr(runner.legacy, "preflight", hardware_gate)
+    monkeypatch.setattr(runner, "base_binding", base_gate)
+    monkeypatch.setattr(runner, "load_training_protocol", lambda source: (None, {}))
+
+    if mode == "disk_exception":
+        def disk_gate(path):
+            raise OSError("disk query failed")
+    else:
+        free = (
+            config["minimum_disk_free_bytes"] - 1 if mode == "low_disk"
+            else None if mode == "invalid_disk"
+            else config["minimum_disk_free_bytes"] + 1024
+        )
+        disk_gate = lambda path: SimpleNamespace(free=free)
+    monkeypatch.setattr(runner.shutil, "disk_usage", disk_gate)
+    probe = Mock(return_value=probe_pass_report())
+    monkeypatch.setattr(runner, "startup_probe", probe)
+
+    result = runner.startup_probe_only(interpreter=interpreter)
+    assert result["execution_ready"] is False
+    assert expected_reason in result["stop_reasons"]
+    probe.assert_not_called()
+    assert result["startup_probe"]["status"] == "SKIPPED"
+    assert result["startup_probe"]["executed"] is False
+    assert result["training_executed"] is False
+    if mode == "integrity_failure":
+        failure = result["integrity_failure"]
+        assert failure["stage"] == "probe_preflight"
+        assert failure["error_type"] == "RuntimeError"
+        assert "C:\\" not in failure["message"]
+        assert "Secret User" not in failure["message"]
+        assert "abc123" not in failure["message"]
+    assert not (tmp_path / "evidence").exists()
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "fail_report", "pass_not_ready", "pass_with_stop", "pass_with_failure",
+        "invalid_type", "exception",
+    ],
+)
+def test_startup_probe_only_rejects_failed_or_inconsistent_probe_reports(
+    mode, tmp_path, monkeypatch,
+):
+    config = runner.load_config()
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    interpreter = tmp_path / "python.exe"
+    interpreter.write_bytes(b"synthetic")
+    hardware = valid_probe_hardware(
+        config,
+        available_ram_bytes=8 * 1024**3,
+        available_logical_cpus=4, gpu_used=False,
+    )
+    monkeypatch.setattr(runner.legacy, "preflight", lambda c: copy.deepcopy(hardware))
+    monkeypatch.setattr(runner, "base_binding", lambda interp: {"synthetic": True})
+    monkeypatch.setattr(
+        runner.shutil, "disk_usage",
+        lambda path: SimpleNamespace(
+            free=config["minimum_disk_free_bytes"] + 1024,
+        ),
+    )
+    base_report = probe_pass_report()
+    if mode == "fail_report":
+        base_report.update(
+            status="FAIL", execution_ready=False,
+            stop_reasons=["tensorflow_startup_probe_timeout"],
+            failure={
+                "stage": "probe_controls", "error_type": "RuntimeError",
+                "message": "deadline", "message_truncated": False,
+            },
+        )
+        probe = Mock(return_value=base_report)
+    elif mode == "pass_not_ready":
+        base_report["execution_ready"] = False
+        probe = Mock(return_value=base_report)
+    elif mode == "pass_with_stop":
+        base_report["stop_reasons"] = ["unexpected_stop"]
+        probe = Mock(return_value=base_report)
+    elif mode == "pass_with_failure":
+        base_report["failure"] = {
+            "stage": "probe_controls", "error_type": "RuntimeError",
+            "message": "synthetic", "message_truncated": False,
+        }
+        probe = Mock(return_value=base_report)
+    elif mode == "invalid_type":
+        probe = Mock(return_value=["not", "a", "report"])
+    else:
+        probe = Mock(side_effect=RuntimeError(
+            "probe setup failed at C:\\Users\\Secret User\\bin token=abc123"
+        ))
+    monkeypatch.setattr(runner, "startup_probe", probe)
+
+    result = runner.startup_probe_only(interpreter=interpreter)
+    assert result["execution_ready"] is False
+    assert "tensorflow_startup_probe_failed" in result["stop_reasons"]
+    assert not (tmp_path / "evidence").exists()
+    if mode == "exception":
+        report = result["startup_probe"]
+        assert report["status"] == "FAIL"
+        assert report["execution_ready"] is False
+        assert report["failure"]["stage"] == "probe_setup"
+        assert report["failure"]["error_type"] == "RuntimeError"
+        assert "C:\\" not in report["failure"]["message"]
+        assert "Secret User" not in report["failure"]["message"]
+        assert "abc123" not in report["failure"]["message"]
+    elif mode == "invalid_type":
+        report = result["startup_probe"]
+        assert report["failure"]["error_type"] == "ValueError"
+        assert report["failure"]["message"] == "Invalid startup probe report"
+    else:
+        assert result["startup_probe"] == probe.return_value
+
+
+def test_startup_probe_only_uses_supervised_bounded_CPU_probe_and_cleans_scratch(
+    tmp_path, monkeypatch,
+):
+    from reliabilityml import evaluation_supervisor as supervisor
+
+    config = runner.load_config()
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    interpreter = tmp_path / "python.exe"
+    interpreter.write_bytes(b"synthetic")
+    hardware = valid_probe_hardware(
+        config,
+        available_ram_bytes=8 * 1024**3,
+        available_logical_cpus=4, gpu_used=False,
+    )
+    monkeypatch.setattr(runner.legacy, "preflight", lambda c: copy.deepcopy(hardware))
+    monkeypatch.setattr(runner, "base_binding", lambda interp: {"synthetic": True})
+    monkeypatch.setattr(
+        runner.shutil, "disk_usage",
+        lambda path: SimpleNamespace(
+            free=config["minimum_disk_free_bytes"] + 1024,
+        ),
+    )
+    seen = {}
+
+    def fake_supervise(command, *, cwd, environment, timeout, threads):
+        seen.update(
+            command=command, cwd=Path(cwd), environment=dict(environment),
+            timeout=timeout, threads=threads,
+        )
+        legacy.atomic_json(Path(cwd) / "probe-result.json", probe_payload(config))
+        return resource(
+            cap=timeout, wall_seconds=1.5, affinity_mask=15,
+            total_job_processes=2, job_cpu_seconds=0.5,
+        )
+
+    monkeypatch.setattr(supervisor, "supervise", fake_supervise)
+    result = runner.startup_probe_only(interpreter=interpreter)
+    assert result["execution_ready"] is True
+    assert result["startup_probe"]["status"] == "PASS"
+    assert seen["timeout"] == runner.PROBE_TIMEOUT_SECONDS == 60
+    assert seen["threads"] == 4
+    assert seen["command"][0] == str(interpreter)
+    environment = seen["environment"]
+    assert environment["CUDA_VISIBLE_DEVICES"] == "-1"
+    assert environment["HIP_VISIBLE_DEVICES"] == "-1"
+    assert environment["ROCR_VISIBLE_DEVICES"] == "-1"
+    assert environment["TF_NUM_INTRAOP_THREADS"] == "4"
+    assert environment["TF_NUM_INTEROP_THREADS"] == "1"
+    assert environment["OMP_NUM_THREADS"] == "4"
+    assert environment["OPENBLAS_NUM_THREADS"] == "4"
+    assert not seen["cwd"].exists()
+    assert result["startup_probe"]["resources"]["active_processes_after_cleanup"] == 0
+    assert result["startup_probe"]["resources"]["timeout_seconds"] == 60
+    assert not (tmp_path / "evidence").exists()
+
+
+def test_startup_probe_only_cli_returns_json_status_and_rejects_execution_flags(
+    monkeypatch, capsys,
+):
+    calls = []
+    passed = {"execution_ready": True, "synthetic": "pass"}
+
+    def fake_probe(*, raw_dir=None):
+        calls.append(raw_dir)
+        return passed
+
+    monkeypatch.setattr(runner, "startup_probe_only", fake_probe)
+    assert runner.main(["--startup-probe-only"]) == 0
+    assert json.loads(capsys.readouterr().out) == passed
+    assert calls == [None]
+    raw = Path("synthetic-raw")
+    assert runner.main(["--startup-probe-only", "--raw-dir", str(raw)]) == 0
+    assert json.loads(capsys.readouterr().out) == passed
+    assert calls[-1] == raw
+
+    failed = {"execution_ready": False, "stop_reasons": ["synthetic_block"]}
+    monkeypatch.setattr(runner, "startup_probe_only", lambda *, raw_dir=None: failed)
+    assert runner.main(["--startup-probe-only"]) == 1
+    assert json.loads(capsys.readouterr().out) == failed
+
+    invalid = [
+        ["--startup-probe-only", "--execute-authorized"],
+        ["--startup-probe-only", "--create-attempt"],
+        ["--startup-probe-only", "--resume-attempt"],
+        ["--startup-probe-only", "--attempt-id", "attempt-2"],
+        ["--startup-probe-only", "--review-pilot-sha", "0" * 64],
+        ["--startup-probe-only", "--worker", "--execute-authorized"],
+    ]
+    for argv in invalid:
+        with pytest.raises(SystemExit) as caught:
+            runner.main(argv)
+        assert caught.value.code == 2
+    assert capsys.readouterr().out == ""
+    assert calls == [None, raw]
+
+
+def test_cli_attempt_id_propagates_to_preflight_and_run(tmp_path, monkeypatch, capsys):
+    seen = []
+    monkeypatch.setattr(
+        runner, "preflight",
+        lambda raw_dir=None, interpreter=None, phase="pilot", reviewed_pilot=None,
+        attempt_id=None: (
+            seen.append(("preflight", phase, reviewed_pilot, attempt_id))
+            or {"execution_ready": True, "attempt_id": attempt_id}
+        ),
+    )
+    assert runner.main(["--phase", "pilot", "--attempt-id", "attempt-2"]) == 0
+    assert json.loads(capsys.readouterr().out) == {
+        "execution_ready": True, "attempt_id": "attempt-2",
+    }
+    assert seen == [("preflight", "pilot", None, "attempt-2")]
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    calls = []
+
+    def fake_run(raw_dir, phase="pilot", *, execute_authorized=False, create=False,
+                 resume=False, reviewed_pilot=None, attempt_id=None):
+        calls.append((
+            Path(raw_dir), phase, execute_authorized, create, resume,
+            reviewed_pilot, attempt_id,
+        ))
+        return {"phase": phase, "attempt_id": attempt_id}
+
+    monkeypatch.setattr(runner, "run", fake_run)
+    assert runner.main([
+        "--raw-dir", str(raw), "--phase", "pilot", "--attempt-id", "attempt-2",
+        "--execute-authorized", "--create-attempt",
+    ]) == 0
+    assert calls == [(
+        raw, "pilot", True, True, False, None, "attempt-2",
+    )]
+    assert json.loads(capsys.readouterr().out) == {
+        "phase": "pilot", "attempt_id": "attempt-2",
+    }
