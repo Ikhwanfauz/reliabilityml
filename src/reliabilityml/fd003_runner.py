@@ -856,11 +856,40 @@ print(json.dumps({'runtime':values,'cpu_build':"('is_cuda_build', False)" in tex
     return info
 
 
-def static_integrity(binding):
-    """Worker proof of coordinator protocol; does not waive its runtime check."""
+def _frozen_artifacts():
+    """Verify frozen bytes/sources without imposing the coordinator's runtime."""
+    c = load_config()
+    checksums_path = FROZEN_DIR / "checksums.json"
+    if checksums_path.is_symlink() or foundation.text_hash(checksums_path) != c["frozen_checksums_sha256"]:
+        raise ValueError("FD003 frozen checksum anchor changed")
+    checksums = json.loads(checksums_path.read_text())
+    if set(checksums.get("files", {})) != {"dataset.json", "splits.json", "endpoints.json"}:
+        raise ValueError("Unexpected FD003 frozen artifact set")
+    values = {}
+    for name, expected in checksums["files"].items():
+        path = FROZEN_DIR / name
+        if path.is_symlink() or foundation.text_hash(path) != expected:
+            raise ValueError("FD003 frozen artifact changed")
+        values[name] = json.loads(path.read_text())
+    provenance = values["dataset.json"].get("provenance", {})
+    if provenance.get("runtime") != c["main_runtime"]:
+        raise ValueError("FD003 frozen runtime receipt mismatch")
+    for name, expected in provenance.get("source_sha256", {}).items():
+        path = (ROOT / name).resolve()
+        if Path(name).is_absolute() or not path.is_relative_to(ROOT) or foundation.text_hash(path) != expected:
+            raise ValueError("FD003 frozen source mismatch")
+    return values
+
+
+def static_integrity(binding, *, check_main_runtime=True):
+    """Verify coordinator receipts; workers check their own runtime after transfer."""
     if binding["config_sha256"] != legacy.byte_hash(CONFIG):
         raise ValueError("Configuration changed")
     c = load_config()
+    if set(binding["source_sha256"]) != set(SOURCE_FILES):
+        raise ValueError("Source receipt set mismatch")
+    if set(binding["frozen_file_sha256"]) != {"checksums.json", "dataset.json", "splits.json", "endpoints.json"}:
+        raise ValueError("Frozen FD003 receipt set mismatch")
     for name, digest in binding["source_sha256"].items():
         p = (ROOT / name).resolve()
         if not p.is_relative_to(ROOT) or legacy.byte_hash(p) != digest:
@@ -871,10 +900,28 @@ def static_integrity(binding):
             raise ValueError("Frozen FD003 artifact changed")
     if binding["main_runtime"] != c["main_runtime"]:
         raise ValueError("Coordinator runtime receipt mismatch")
-    frozen = foundation.load_frozen(c["frozen_checksums_sha256"])
+    frozen = _frozen_artifacts()
+    if check_main_runtime:
+        # Coordinator/RF provenance remains bound to the strict main runtime.
+        foundation.load_frozen(c["frozen_checksums_sha256"])
     dataset = frozen["dataset.json"]
     if binding["dataset_sha256"] != dataset["files"]["train_FD003.txt"]["sha256"]:
         raise ValueError("Training dataset receipt mismatch")
+
+
+def worker_runtime_integrity(base, kind):
+    """Validate the transferred case against its approved process environment."""
+    if kind not in CASES:
+        raise ValueError("Unknown worker case")
+    profile = "main" if kind == CASES[2] else "tensorflow"
+    static_integrity(base, check_main_runtime=(profile == "main"))
+    expected = load_config()[profile + "_runtime"]
+    if (
+        base[profile + "_runtime"] != expected
+        or runtime(profile) != expected
+        or legacy.byte_hash(sys.executable) != base[profile + "_interpreter_sha256"]
+    ):
+        raise ValueError("Worker interpreter/runtime mismatch")
 
 
 def base_binding(interpreter):
@@ -1937,7 +1984,7 @@ def worker(scratch, *, execute_authorized=False):
         phase = spec["phase"]
         reviewed = spec.get("reviewed_pilot")
         attempt_id = spec.get("attempt_id")
-        static_integrity(base)
+        static_integrity(base, check_main_runtime=False)
         bound_base = (
             phase_binding(base, phase, reviewed)
             if attempt_id is None else
@@ -1951,13 +1998,9 @@ def worker(scratch, *, execute_authorized=False):
             raise ValueError("Transfer lacks coordinator's active ledger receipt")
         manifest, arrays = read_transfer(scratch, spec["transfer_sha256"], binding, spec["key"])
         kind = manifest["case"]
-        profile = "main" if kind == CASES[2] else "tensorflow"
         stage = "runtime_validation"
-        if (
-            runtime(profile) != load_config()[profile + "_runtime"]
-            or legacy.byte_hash(sys.executable) != base[profile + "_interpreter_sha256"]
-        ):
-            raise ValueError("Worker interpreter/runtime mismatch")
+        worker_runtime_integrity(base, kind)
+        profile = "main" if kind == CASES[2] else "tensorflow"
         import numpy as np
         from reliabilityml.evaluation_supervisor import process_affinity
         from threadpoolctl import threadpool_limits, threadpool_info

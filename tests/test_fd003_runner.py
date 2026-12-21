@@ -530,6 +530,105 @@ def test_static_integrity_verifies_all_receipts_and_tampering_fails(monkeypatch)
             runner.static_integrity({**base, "config_sha256": legacy.byte_hash(copied)})
 
 
+@pytest.fixture
+def real_integrity_binding():
+    """Actual anchored artifacts/source receipts; no probes, workers or fitting."""
+    config = runner.load_config()
+    dataset = json.loads((FROZEN / "dataset.json").read_text())
+    return {
+        "config_sha256": legacy.byte_hash(runner.CONFIG),
+        "source_sha256": {name: legacy.byte_hash(ROOT / name) for name in runner.SOURCE_FILES},
+        "frozen_file_sha256": {p.name: legacy.byte_hash(p) for p in FROZEN.glob("*.json")},
+        "dataset_sha256": dataset["files"]["train_FD003.txt"]["sha256"],
+        **{profile + "_runtime": dict(config[profile + "_runtime"])
+           for profile in ("main", "tensorflow")},
+        **{profile + "_interpreter_sha256": legacy.byte_hash(sys.executable)
+           for profile in ("main", "tensorflow")},
+    }
+
+
+def synthetic_process_metadata(monkeypatch, profile):
+    """Model installed metadata only, including foundation's local version import."""
+    import importlib.metadata
+    expected = runner.load_config()[profile + "_runtime"]
+    monkeypatch.setattr(runner, "version", lambda name: expected[name])
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: expected[name])
+    monkeypatch.setattr(runner.platform, "python_version", lambda: expected["python"])
+
+
+@pytest.mark.parametrize("case", runner.CASES)
+def test_real_integrity_path_uses_approved_process_profile(case, real_integrity_binding, monkeypatch):
+    profile = "main" if case == "rf-matched" else "tensorflow"
+    synthetic_process_metadata(monkeypatch, profile)
+    # This is the real integrity/runtime helper invoked after worker transfer validation.
+    runner.worker_runtime_integrity(real_integrity_binding, case)
+    if profile == "tensorflow":
+        assert runner.runtime(profile)["pandas"] == "3.1.0"
+        assert real_integrity_binding["main_runtime"]["pandas"] == "3.0.6"
+        with pytest.raises(ValueError, match="FD003 frozen runtime mismatch"):
+            runner.static_integrity(real_integrity_binding)
+    else:
+        runner.static_integrity(real_integrity_binding)
+
+
+@pytest.mark.parametrize("case", runner.CASES)
+@pytest.mark.parametrize("field", ["pandas", "python", "interpreter", "runtime_receipt"])
+def test_real_integrity_path_rejects_unapproved_process(
+    case, field, real_integrity_binding, monkeypatch,
+):
+    profile = "main" if case == "rf-matched" else "tensorflow"
+    synthetic_process_metadata(monkeypatch, profile)
+    if field == "interpreter":
+        real_integrity_binding[profile + "_interpreter_sha256"] = "0" * 64
+    elif field == "runtime_receipt":
+        real_integrity_binding[profile + "_runtime"]["pandas"] = "0.0.0"
+    elif field == "python":
+        monkeypatch.setattr(runner.platform, "python_version", lambda: "0.0.0")
+    else:
+        approved = runner.load_config()[profile + "_runtime"]
+        def wrong_version(name):
+            return "0.0.0" if name == "pandas" else approved[name]
+        import importlib.metadata
+        monkeypatch.setattr(runner, "version", wrong_version)
+        monkeypatch.setattr(importlib.metadata, "version", wrong_version)
+    with pytest.raises(ValueError):
+        runner.worker_runtime_integrity(real_integrity_binding, case)
+
+
+@pytest.mark.parametrize("case", ["lstm32", "gru32"])
+@pytest.mark.parametrize("tamper", [
+    "config", "source", "frozen", "coordinator", "dataset", "missing_source", "missing_frozen",
+    "checksum_anchor", "frozen_source",
+])
+def test_neural_real_integrity_rejects_tampering(
+    case, tamper, real_integrity_binding, monkeypatch,
+):
+    synthetic_process_metadata(monkeypatch, "tensorflow")
+    base = real_integrity_binding
+    if tamper == "config":
+        base["config_sha256"] = "0" * 64
+    elif tamper == "source":
+        base["source_sha256"][runner.SOURCE_FILES[0]] = "0" * 64
+    elif tamper == "frozen":
+        base["frozen_file_sha256"]["splits.json"] = "0" * 64
+    elif tamper == "coordinator":
+        base["main_runtime"]["pandas"] = "3.1.0"
+    elif tamper == "dataset":
+        base["dataset_sha256"] = "0" * 64
+    elif tamper == "missing_source":
+        base["source_sha256"].pop(runner.SOURCE_FILES[0])
+    elif tamper == "missing_frozen":
+        base["frozen_file_sha256"].pop("endpoints.json")
+    else:
+        original = foundation.text_hash
+        target = (FROZEN / "checksums.json" if tamper == "checksum_anchor"
+                  else ROOT / "src/reliabilityml/fd003_foundation.py")
+        monkeypatch.setattr(foundation, "text_hash",
+                            lambda path: "0" * 64 if Path(path) == target else original(path))
+    with pytest.raises(ValueError):
+        runner.worker_runtime_integrity(base, case)
+
+
 def test_inspect_tf_runtime_metadata_probe_and_rejects_wrong_profile(tmp_path, monkeypatch):
     expected = runner.load_config()["tensorflow_runtime"]
     call = Mock(return_value=SimpleNamespace(
@@ -1042,7 +1141,7 @@ def setup_phase(monkeypatch, tmp_path, phase="pilot", case="lstm32", fold=1, *,
                 base=None, identity=None, arrays=None, reserve=True, write_spec=True,
                 attempt_id=None):
     monkeypatch.setattr(runner, "ROOT", tmp_path)
-    monkeypatch.setattr(runner, "static_integrity", lambda binding: None)
+    monkeypatch.setattr(runner, "static_integrity", lambda binding, **kwargs: None)
     attempt_reference = None
     if attempt_id is not None:
         if attempt_id != "attempt-2" or phase != "pilot":
@@ -1074,6 +1173,8 @@ def setup_phase(monkeypatch, tmp_path, phase="pilot", case="lstm32", fold=1, *,
 
     monkeypatch.setattr(runner, "phase_binding", synthetic_phase_binding)
     base = copy.deepcopy({"synthetic": True} if base is None else base)
+    for profile in ("main", "tensorflow"):
+        base.setdefault(profile + "_runtime", dict(runner.load_config()[profile + "_runtime"]))
     binding = (
         synthetic_phase_binding(base, phase)
         if attempt_id is None else
