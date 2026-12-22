@@ -34,6 +34,11 @@ cleaned up and project billing was disabled; no cloud endpoint is active.
 
 ## Environment
 
+V2 serving is now private by default and requires an operator-provisioned API
+key plus mandatory dedicated V2 SQLite storage. Follow
+[the current private-service contract](docs/m04_private_service.md); older
+API/Docker/monitoring examples below describe historical behavior.
+
 Create and activate the dedicated Conda environment:
 
 ```bat

@@ -14,13 +14,51 @@ SECRET = "secret-token-C:/private/model"
 
 
 @pytest.fixture(autouse=True)
-def isolated_environment(monkeypatch):
+def isolated_environment(monkeypatch, private_service):
+    monkeypatch.setitem(client.headers, "X-API-Key", private_service)
     monkeypatch.delenv("RELIABILITYML_MONITORING_DB", raising=False)
     monkeypatch.delenv("RELIABILITYML_MODEL_URI", raising=False)
     monkeypatch.delenv("RELIABILITYML_MAX_HISTORY_SIZE", raising=False)
     model_runtime.get_model.cache_clear()
     yield
     model_runtime.get_model.cache_clear()
+
+
+@pytest.mark.parametrize("route", ["/ready", "/predict", "/missing"])
+@pytest.mark.parametrize("credential", [None, "invalid", "x" * 32])
+def test_private_requests_require_valid_credentials(monkeypatch, route, credential):
+    loader = Mock()
+    monkeypatch.setattr(api, "get_model", loader)
+    if credential is None:
+        monkeypatch.delitem(client.headers, "X-API-Key")
+    else:
+        monkeypatch.setitem(client.headers, "X-API-Key", credential)
+    response = client.post(route, json=make_payload()) if route == "/predict" else client.get(route)
+    assert response.status_code == 401
+    loader.assert_not_called()
+
+
+@pytest.mark.parametrize("value", [None, "", "x" * 31, "x" * 257, "invalid/key" * 4])
+def test_invalid_api_key_configuration_returns_503(monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("RELIABILITYML_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("RELIABILITYML_API_KEY", value)
+    assert client.get("/ready").status_code == 503
+
+
+def test_health_is_public_without_private_configuration(monkeypatch):
+    monkeypatch.delenv("RELIABILITYML_API_KEY", raising=False)
+    monkeypatch.delenv("RELIABILITYML_V2_DB", raising=False)
+    monkeypatch.delitem(client.headers, "X-API-Key")
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+@pytest.mark.parametrize("route", ["/docs", "/redoc", "/openapi.json"])
+def test_documentation_routes_are_disabled(route):
+    assert client.get(route).status_code == 404
 
 
 @pytest.mark.parametrize("cycles", [(2, 1), (1, 1), (1, 3), (2,), (0,), (-1,), (1.5,), (True,)])
@@ -194,7 +232,7 @@ def test_nonfinite_model_output_is_safe_500(monkeypatch, prediction):
 def test_unexpected_orchestration_failure_is_safe_500(monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger="uvicorn.error")
     monkeypatch.setattr(api, "get_model", lambda: FakeModel())
-    monkeypatch.setattr(config, "get_monitoring_db", Mock(side_effect=RuntimeError(SECRET)))
+    monkeypatch.setattr(config, "get_v2_db_path", Mock(side_effect=RuntimeError(SECRET)))
     response = client.post("/predict", json=make_payload())
     assert response.status_code == 500
     assert response.json() == {"detail": "Internal server error"}
@@ -224,13 +262,13 @@ def test_request_ids_are_generated_unique_and_logged(monkeypatch, caplog):
     assert "123456.789" not in caplog.text
 
 
-def test_monitoring_failure_logs_no_credentials_or_traceback(monkeypatch, caplog):
+def test_persistence_failure_logs_no_credentials_or_traceback(monkeypatch, caplog):
     caplog.set_level(logging.INFO, logger="uvicorn.error")
     monkeypatch.setattr(api, "get_model", lambda: FakeModel())
-    monkeypatch.setenv("RELIABILITYML_MONITORING_DB", SECRET)
     monkeypatch.setattr(api, "record_prediction", Mock(side_effect=OSError(SECRET)))
     response = client.post("/predict", json=make_payload())
-    assert response.status_code == 200
-    assert "category=monitoring_failed" in caplog.text
-    assert SECRET not in caplog.text
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Prediction persistence unavailable"}
+    assert "category=persistence_unavailable" in caplog.text
+    assert SECRET not in response.text + caplog.text
     assert all(record.exc_info is None for record in caplog.records)

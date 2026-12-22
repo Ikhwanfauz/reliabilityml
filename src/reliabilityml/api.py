@@ -2,6 +2,8 @@ import pandas as pd
 import math
 import logging
 import sqlite3
+import secrets
+from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
@@ -12,13 +14,22 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from reliabilityml import config
 from reliabilityml.model_runtime import get_model
-from reliabilityml.monitoring import record_prediction
+from reliabilityml.monitoring import initialize_storage, record_prediction
 
 from reliabilityml.features import SENSORS
 from reliabilityml.inference import predict_endpoint_rul
 
 logger = logging.getLogger("uvicorn.error")
-app = FastAPI(title="ReliabilityML FD001")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    config.get_api_key()
+    config.get_v2_db_path()
+    yield
+
+
+app = FastAPI(title="ReliabilityML FD001", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 def reject(request: Request, status: int, category: str, detail: str):
@@ -31,7 +42,29 @@ async def identify_request(request: Request, call_next):
     request.state.request_id = uuid4().hex
     request.state.error_category = "none"
     try:
-        response = await call_next(request)
+        if request.method == "GET" and request.url.path == "/health":
+            response = await call_next(request)
+        else:
+            try:
+                key = config.get_api_key()
+            except ValueError:
+                request.state.error_category = "configuration_unavailable"
+                response = JSONResponse(status_code=503, content={"detail": "Service configuration unavailable"})
+            else:
+                credentials = request.headers.getlist("x-api-key")
+                if (len(credentials) != 1
+                        or config.API_KEY_PATTERN.fullmatch(credentials[0]) is None
+                        or not secrets.compare_digest(credentials[0], key)):
+                    request.state.error_category = "unauthorized"
+                    response = JSONResponse(status_code=401, content={"detail": "Unauthorized"})
+                else:
+                    try:
+                        config.get_v2_db_path()
+                    except (ValueError, OSError):
+                        request.state.error_category = "configuration_unavailable"
+                        response = JSONResponse(status_code=503, content={"detail": "Service configuration unavailable"})
+                    else:
+                        response = await call_next(request)
     except Exception:
         request.state.error_category = "internal_error"
         response = JSONResponse(status_code=500, content={"detail": "Internal server error"})
@@ -136,6 +169,10 @@ def ready(request: Request):
     prediction. Failed loads remain retryable, as in V1.
     """
     available_model(request)
+    try:
+        initialize_storage(config.get_v2_db_path())
+    except (sqlite3.Error, OSError, ValueError):
+        reject(request, 503, "persistence_unavailable", "Prediction persistence unavailable")
     return {"status": "ready"}
 
 
@@ -194,26 +231,21 @@ def predict(request: PredictionRequest, http_request: Request):
         "predicted_rul_cycles": round(prediction, 2),
     }
 
-    monitoring_db = config.get_monitoring_db()
-    if monitoring_db:
-        endpoint = history.loc[history["cycle"].idxmax()]
-        endpoint_inputs = {
-            name: float(endpoint[name])
-            for name in ("setting_1", "setting_2", *SENSORS)
-        }
-        try:
-            record_prediction(
-                monitoring_db,
-                engine_id=result["engine_id"],
-                observed_cycle=result["observed_cycle"],
-                predicted_rul_cycles=result["predicted_rul_cycles"],
-                model_uri=config.get_model_uri("unset"),
-                endpoint_inputs=endpoint_inputs,
-            )
-        except (sqlite3.Error, OSError):
-            logger.warning(
-                "monitoring_write_failed request_id=%s category=monitoring_failed",
-                http_request.state.request_id,
-            )
+    endpoint = history.loc[history["cycle"].idxmax()]
+    endpoint_inputs = {
+        name: float(endpoint[name])
+        for name in ("setting_1", "setting_2", *SENSORS)
+    }
+    try:
+        record_prediction(
+            config.get_v2_db_path(),
+            engine_id=result["engine_id"],
+            observed_cycle=result["observed_cycle"],
+            predicted_rul_cycles=result["predicted_rul_cycles"],
+            model_uri=config.get_model_uri("unset"),
+            endpoint_inputs=endpoint_inputs,
+        )
+    except (sqlite3.Error, OSError, ValueError):
+        reject(http_request, 503, "persistence_unavailable", "Prediction persistence unavailable")
 
     return result

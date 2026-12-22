@@ -63,11 +63,12 @@ def parity_assets():
         verify_assets()
 
 
-def test_trusted_rf48_batch_direct_and_real_api_parity(parity_assets, monkeypatch):
+def test_trusted_rf48_batch_direct_and_real_api_parity(
+    parity_assets, monkeypatch, private_service
+):
     model_dir, history = parity_assets
     monkeypatch.setenv("RELIABILITYML_MODEL_URI", str(model_dir))
     monkeypatch.setenv("RELIABILITYML_MAX_HISTORY_SIZE", "512")
-    monkeypatch.delenv("RELIABILITYML_MONITORING_DB", raising=False)
     model_runtime.get_model.cache_clear()
     fit_guards = []
     direct_calls, serving_calls = [], []
@@ -92,6 +93,7 @@ def test_trusted_rf48_batch_direct_and_real_api_parity(parity_assets, monkeypatc
     count = 0
     try:
         with threadpool_limits(limits=4), TestClient(api.app) as client:
+            client.headers["X-API-Key"] = private_service
             direct_model = evaluation_runner.load_trusted_model(model_dir)
             capture_predictions(direct_model, direct_calls)
             # Exercise the actual configured local-directory runtime and cache.
@@ -189,7 +191,9 @@ def test_trusted_rf48_batch_direct_and_real_api_parity(parity_assets, monkeypatc
     )
 
 
-def test_negative_raw_predictions_preserved_except_official_evaluation(monkeypatch):
+def test_negative_raw_predictions_preserved_except_official_evaluation(
+    monkeypatch, private_service
+):
     negative_raw = -1.234567
     history = pd.DataFrame([
         {**{name: float(cycle) for name in BASE_FEATURES}, "engine_id": 1, "cycle": cycle}
@@ -210,11 +214,11 @@ def test_negative_raw_predictions_preserved_except_official_evaluation(monkeypat
 
     model = NegativeModel()
     monkeypatch.setattr(api, "get_model", lambda: model)
-    monkeypatch.delenv("RELIABILITYML_MONITORING_DB", raising=False)
     monkeypatch.setenv("RELIABILITYML_MAX_HISTORY_SIZE", "512")
     direct_raw = predict_endpoint_rul(history, model)
     assert direct_raw == negative_raw
     with TestClient(api.app) as client:
+        client.headers["X-API-Key"] = private_service
         response = client.post("/predict", json=payload_for(history))
     assert response.status_code == 200, response.text
     assert response.json() == {

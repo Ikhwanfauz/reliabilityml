@@ -7,6 +7,7 @@ from urllib.request import Request, urlopen
 import pandas as pd
 
 from reliabilityml.features import SENSORS
+from reliabilityml.config import get_api_key
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +36,7 @@ def main():
         ],
     }
 
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "X-API-Key": get_api_key()}
     if os.environ.get("RELIABILITYML_AUTH") == "gcloud":
         token = subprocess.run(
             ["gcloud.cmd", "auth", "print-identity-token"],

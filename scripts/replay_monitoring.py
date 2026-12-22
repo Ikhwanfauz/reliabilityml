@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 
 from reliabilityml.api import app
 from reliabilityml.features import SENSORS
+from reliabilityml.config import get_api_key
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,7 @@ def main():
     test = pd.read_csv(TEST_PATH, sep=r"\s+", header=None, names=COLUMNS)
 
     with TestClient(app) as client:
+        client.headers["X-API-Key"] = get_api_key()
         for engine_id in range(1, 31):
             engine = test.loc[test["engine_id"] == engine_id]
             payload = {

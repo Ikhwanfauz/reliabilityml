@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from reliabilityml import api
@@ -5,6 +6,11 @@ from reliabilityml.features import SENSORS
 
 
 client = TestClient(api.app)
+
+
+@pytest.fixture(autouse=True)
+def configured_private_service(private_service, monkeypatch):
+    monkeypatch.setitem(client.headers, "X-API-Key", private_service)
 
 
 class FakeModel:
@@ -70,14 +76,16 @@ def test_predict_rejects_nonfinite_sensor_and_setting():
     assert response.status_code == 422
     assert "finite" in response.json()["detail"]
 
-def test_predict_records_latest_endpoint_when_monitoring_enabled(
+def test_predict_records_latest_endpoint(
     monkeypatch, tmp_path
 ):
     import json
     import sqlite3
 
     db_path = tmp_path / "events.db"
-    monkeypatch.setenv("RELIABILITYML_MONITORING_DB", str(db_path))
+    monkeypatch.setenv("RELIABILITYML_V2_DB", str(db_path))
+    legacy_db_path = tmp_path / "legacy.db"
+    monkeypatch.setenv("RELIABILITYML_MONITORING_DB", str(legacy_db_path))
     monkeypatch.setenv(
         "RELIABILITYML_MODEL_URI", "models:/ReliabilityML-FD001-RUL/2"
     )
@@ -95,33 +103,40 @@ def test_predict_records_latest_endpoint_when_monitoring_enabled(
 
     assert row[0] == "models:/ReliabilityML-FD001-RUL/2"
     assert json.loads(row[1])["sensor_2"] == 2.0
+    assert not legacy_db_path.exists()
 
 
-def test_monitoring_write_failure_does_not_block_prediction(
+def test_persistence_write_failure_blocks_prediction(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setenv(
-        "RELIABILITYML_MONITORING_DB",
-        str(tmp_path / "missing_folder" / "events.db"),
-    )
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(api, "record_prediction", Mock(side_effect=OSError("storage unavailable")))
     monkeypatch.setattr(api, "get_model", lambda: FakeModel())
 
     response = client.post("/predict", json=make_payload())
 
-    assert response.status_code == 200
-    assert response.json()["predicted_rul_cycles"] == 17.5
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Prediction persistence unavailable"}
 
 
-def test_monitoring_disabled_for_missing_or_empty_setting(monkeypatch):
+@pytest.mark.parametrize("value", [None, "", "relative/events.sqlite3"])
+def test_missing_or_invalid_database_configuration_returns_503(
+    monkeypatch, tmp_path, value
+):
     from unittest.mock import Mock
 
     record = Mock()
     monkeypatch.setattr(api, "get_model", lambda: FakeModel())
     monkeypatch.setattr(api, "record_prediction", record)
-    monkeypatch.delenv("RELIABILITYML_MONITORING_DB", raising=False)
-    assert client.post("/predict", json=make_payload()).status_code == 200
-    monkeypatch.setenv("RELIABILITYML_MONITORING_DB", "")
-    assert client.post("/predict", json=make_payload()).status_code == 200
+    monkeypatch.setenv("RELIABILITYML_MONITORING_DB", str(tmp_path / "legacy.db"))
+    if value is None:
+        monkeypatch.delenv("RELIABILITYML_V2_DB", raising=False)
+    else:
+        monkeypatch.setenv("RELIABILITYML_V2_DB", value)
+    response = client.post("/predict", json=make_payload())
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Service configuration unavailable"}
     record.assert_not_called()
 
 
@@ -131,7 +146,6 @@ def test_monitoring_model_uri_fallback_preserves_empty_value(monkeypatch):
     record = Mock()
     monkeypatch.setattr(api, "get_model", lambda: FakeModel())
     monkeypatch.setattr(api, "record_prediction", record)
-    monkeypatch.setenv("RELIABILITYML_MONITORING_DB", "mocked.db")
     monkeypatch.delenv("RELIABILITYML_MODEL_URI", raising=False)
     assert client.post("/predict", json=make_payload()).status_code == 200
     assert record.call_args.kwargs["model_uri"] == "unset"

@@ -13,3 +13,8 @@ mlruns
 mlartifacts
 tests
 scripts
+gha-creds-*.json
+.env*
+*.db*
+*.sqlite*
+evidence
