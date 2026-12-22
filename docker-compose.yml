@@ -1,0 +1,20 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - RELIABILITYML_API_KEY=${RELIABILITYML_API_KEY}
+      - RELIABILITYML_MODEL_HOST_DIR=${RELIABILITYML_MODEL_HOST_DIR}
+      - RELIABILITYML_MODEL_URI=/app/model
+      - RELIABILITYML_V2_DB=/var/lib/reliabilityml-v2/events.sqlite3
+      - PYTHONPATH=/app/src
+    volumes:
+      - ${RELIABILITYML_MODEL_HOST_DIR}:/app/model:ro
+      - reliabilityml-v2-data:/var/lib/reliabilityml-v2
+    ports:
+      - "127.0.0.1:8000:8000"
+    command: ["python", "-m", "uvicorn", "reliabilityml.api:app", "--host", "0.0.0.0", "--port", "8000"]
+
+volumes:
+  reliabilityml-v2-data:

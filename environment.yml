@@ -7,7 +7,7 @@ dependencies:
   - numpy=2.4.6
   - pytest=9.1.1
   - pyyaml=6.0.3
-  - scikit-learn
+  - scikit-learn=1.9.1
   - pip
   - pip:
       - "mlflow>=3,<4"

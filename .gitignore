@@ -20,4 +20,4 @@ mlartifacts/
 local_models/
 monitoring.db*
 gha-creds-*.json
-.env*
+.env

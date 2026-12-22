@@ -30,6 +30,9 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
 
+      - name: Verify V2 import path
+        run: python -c "import reliabilityml, os; p = os.path.realpath(reliabilityml.__file__); w = os.getcwd(); assert w in p, 'Resolved to ' + p + ', expected under ' + w; print('V2 import OK:', p)"
+
   build:
     needs: test
     runs-on: ubuntu-latest
