@@ -13,7 +13,8 @@ def isolated_runtime(monkeypatch):
     tracking = Mock()
     loader = Mock()
     monkeypatch.setattr(model_runtime.mlflow, "set_tracking_uri", tracking)
-    monkeypatch.setattr(model_runtime.mlflow.sklearn, "load_model", loader)
+    monkeypatch.setattr(model_runtime, "load_trusted_model", loader)
+    monkeypatch.setattr(model_runtime, "local_export", lambda uri: uri)
     yield tracking, loader
     model_runtime.get_model.cache_clear()
 

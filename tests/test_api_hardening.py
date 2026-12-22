@@ -141,7 +141,7 @@ def test_model_failure_returns_safe_503(monkeypatch, caplog, route, failure):
 
 def test_missing_model_uri_is_503_and_liveness_stays_available(monkeypatch):
     loader = Mock()
-    monkeypatch.setattr(model_runtime.mlflow.sklearn, "load_model", loader)
+    monkeypatch.setattr(model_runtime, "load_trusted_model", loader)
     assert client.get("/health").json() == {"status": "ok"}
     assert client.get("/ready").status_code == 503
     assert client.post("/predict", json=make_payload()).status_code == 503
@@ -153,7 +153,7 @@ def test_readiness_retry_and_cache_shared_with_predict(monkeypatch):
     tracking = Mock()
     loader = Mock(side_effect=[OSError(SECRET), FakeModel()])
     monkeypatch.setattr(model_runtime.mlflow, "set_tracking_uri", tracking)
-    monkeypatch.setattr(model_runtime.mlflow.sklearn, "load_model", loader)
+    monkeypatch.setattr(model_runtime, "load_trusted_model", loader)
     assert client.get("/health").status_code == 200
     loader.assert_not_called()
     assert client.get("/ready").status_code == 503

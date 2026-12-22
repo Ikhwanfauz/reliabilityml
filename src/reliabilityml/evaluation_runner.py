@@ -118,12 +118,11 @@ def score_official(model, features, keys, answer_loader):
     return endpoint_metrics(answers.to_numpy(), predictions), predictions
 
 
-def evaluate(raw_dir, model_dir):
-    """Called only within the bounded worker, never through the API runtime."""
-    start = time.monotonic()
-    test, context, provenance = validate_protocol(raw_dir)
+def load_trusted_model(model_dir):
+    """Load only the pinned RF48 export after byte, metadata and type checks."""
     trust = validate_export(model_dir)
-    keys, features = endpoint_features(test, context)
+    from reliabilityml.features import BASE_FEATURES, SENSORS
+    columns = BASE_FEATURES + [f"{s}_mean_5" for s in SENSORS] + [f"{s}_std_5" for s in SENSORS]
     import skops.io as sio
     import yaml
     metadata = yaml.safe_load((Path(model_dir) / "MLmodel").read_text())
@@ -137,13 +136,28 @@ def evaluate(raw_dir, model_dir):
             or flavor["skops_trusted_types"] != trust["trusted_types"]):
         raise ValueError("Trusted export metadata mismatch")
     signature = json.loads(metadata["signature"]["inputs"])
-    if [column["name"] for column in signature] != features.columns.tolist():
+    if [column["name"] for column in signature] != columns:
         raise ValueError("Export signature mismatch before model loading")
     model_path = Path(model_dir) / "model.skops"
-    if set(sio.get_untrusted_types(file=model_path)) != set(trust["trusted_types"]):
+    model_bytes = model_path.read_bytes()
+    if hashlib.sha256(model_bytes).hexdigest() != MODEL_SHA256:
+        raise ValueError("Model export checksum mismatch")
+    if set(sio.get_untrusted_types(data=model_bytes)) != set(trust["trusted_types"]):
         raise ValueError("Unexpected serialized types")
-    model = sio.load(model_path, trusted=trust["trusted_types"])
-    validate_model_schema(model, features.columns)
+    validate_export(model_dir)
+    model = sio.loads(model_bytes, trusted=trust["trusted_types"])
+    validate_model_schema(model, columns)
+    validate_export(model_dir)
+    return model
+
+
+def evaluate(raw_dir, model_dir):
+    """Called only within the bounded worker, never through the API runtime."""
+    start = time.monotonic()
+    test, context, provenance = validate_protocol(raw_dir)
+    trust = validate_export(model_dir)
+    keys, features = endpoint_features(test, context)
+    model = load_trusted_model(model_dir)
     # Runtime concurrency only: no fitting or learned-parameter modification.
     model.n_jobs = 4
     from threadpoolctl import threadpool_limits, threadpool_info
