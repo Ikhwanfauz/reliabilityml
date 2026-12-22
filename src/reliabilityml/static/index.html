@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ReliabilityML | Observation Console</title>
+  <link rel="stylesheet" href="/dashboard/style.css">
+  <script defer src="/dashboard/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand">RELIABILITY<span>ML</span><small>OBSERVATION CONSOLE</small></div>
+    <span class="boundary">PRIVATE / LOCAL OPERATOR</span>
+  </header>
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <div><p class="eyebrow">ENGINE OBSERVATIONS / REPLAY WORKSPACE</p><h1 id="title">Read the history.<br>Estimate what remains.</h1></div>
+      <p class="intro-note">An observed-history workspace, not live fleet telemetry.<br>Predictions describe remaining <strong>operating cycles</strong>, not calendar time or fault probability.</p>
+    </section>
+    <section class="access" aria-label="Private service access">
+      <form id="unlock-form">
+        <label for="key-input">Operator API key</label>
+        <input id="key-input" type="password" autocomplete="off" spellcheck="false" maxlength="256" placeholder="Enter key to unlock private data" required>
+        <button id="unlock-button" type="submit">Unlock workspace</button>
+      </form>
+      <button id="lock-button" class="secondary" type="button" disabled>Lock &amp; clear</button>
+      <p class="access-note">Memory only. Never saved by this application. Do not save the key in your browser.</p>
+    </section>
+    <p id="status" class="status" role="status" aria-live="polite">Locked. No private data loaded.</p>
+    <noscript><p class="status">JavaScript is required. No inference or private-data request runs without it.</p></noscript>
+    <div id="workspace" hidden>
+      <section class="provenance" aria-label="Source and model provenance">
+        <div><span class="label">OBSERVED SOURCE</span><p id="source-label"></p></div>
+        <div><span class="label">APPROVED SERVING MODEL</span><p id="model-label"></p></div>
+      </section>
+      <div class="observation-grid">
+        <section class="panel controls" aria-labelledby="observe-title">
+          <p class="step">01 / OBSERVE</p><h2 id="observe-title">Choose an observation</h2>
+          <label for="engine-select">Official-test engine</label><select id="engine-select" disabled><option value="">Unlock to select</option></select>
+          <label for="cycle-input">Observe through cycle</label><input id="cycle-input" type="number" min="1" max="303" step="1" disabled>
+          <p class="help">The selected prefix always begins at cycle 1. No future observations or RUL labels are included.</p>
+          <label for="sensor-select">Sensor trace</label><select id="sensor-select" disabled></select>
+          <p class="help">Sensor values use dataset scales. Physical engineering units are not established in this contract.</p>
+        </section>
+        <section class="panel trace" aria-labelledby="trace-title">
+          <div class="section-heading"><h2 id="trace-title">Observed sensor history</h2><span class="tag">SIMULATED / REPLAY</span></div>
+          <p id="chart-empty" class="empty">Select an engine to inspect its observed history.</p>
+          <svg id="plot" viewBox="0 0 720 260" role="img" aria-labelledby="plot-caption"></svg>
+          <p id="plot-caption" class="help">Horizontal axis: operating cycles. Vertical axis: dataset value.</p>
+        </section>
+        <section class="panel prediction" aria-labelledby="prediction-title">
+          <p class="step">02 / ESTIMATE</p><h2 id="prediction-title">Remaining useful life</h2>
+          <p class="result"><span id="prediction-value">--</span><span class="result-unit">operating cycles</span></p>
+          <p id="prediction-caption" class="help">No prediction submitted.</p>
+          <button id="predict-button" type="button" disabled>Predict selected prefix</button>
+          <p class="help">Explicit submission records an event. Changing a selection does not run inference. After an ambiguous failure, inspect events before retrying manually.</p>
+          <div class="uncertainty"><strong>NOT CALIBRATED</strong><span>No prediction intervals available. Not fault diagnosis or maintenance advice.</span></div>
+        </section>
+      </div>
+      <section class="panel events" aria-labelledby="events-title">
+        <div class="section-heading"><div><p class="step">03 / AUDIT</p><h2 id="events-title">Recorded prediction requests</h2></div><button id="history-button" class="secondary" type="button">Refresh events</button></div>
+        <p class="help">Events are committed requests, not a reconstructed engine trajectory. Historical dataset/replay origin and artifact hash were not recorded. Repeated requests may produce duplicate events.</p>
+        <div class="table-scroll"><table><caption>Private prediction events, newest first. RUL is measured in operating cycles; timestamps are UTC.</caption><thead><tr><th scope="col">Event</th><th scope="col">Recorded UTC</th><th scope="col">Engine</th><th scope="col">Observed cycle</th><th scope="col">RUL cycles</th><th scope="col">Recorded model / provenance</th></tr></thead><tbody id="events-body"></tbody></table></div>
+        <button id="events-next" class="secondary" type="button" disabled>Older events</button>
+      </section>
+      <section class="panel events" aria-labelledby="evidence-title">
+        <div class="section-heading"><div><p class="step">04 / EVALUATION</p><h2 id="evidence-title">Evidence, in context</h2></div><button id="evidence-button" class="secondary" type="button" disabled>Refresh evidence</button></div>
+        <p class="help">RF48 version 2 remains the approved FD001 serving champion. FD003 LSTM32 is an exploratory grouped-CV leader, not a promoted model. Different datasets, observation populations and protocols are not a shared leaderboard.</p>
+        <p id="evidence-status" class="help" role="status" aria-live="polite">Locked. Evaluation records are private.</p>
+        <div id="evidence-body"></div>
+        <p class="help"><strong>NOT CALIBRATED.</strong> No intervals are exposed. CV fold variation, tree dispersion and evaluation errors are not calibrated prediction intervals.</p>
+      </section>
+      <section class="panel events" aria-labelledby="monitoring-title">
+        <div class="section-heading"><div><p class="step">05 / MONITORING</p><h2 id="monitoring-title">Reference and sample readiness</h2></div><button id="monitoring-button" class="secondary" type="button" disabled>Refresh monitoring</button></div>
+        <p id="monitoring-status" class="help" role="status" aria-live="polite">Locked. Monitoring records are private.</p>
+        <div id="monitoring-summary" class="monitor-summary"></div>
+        <div class="table-scroll"><table><caption>Descriptive mean shifts, only when a qualified reference and at least 30 distinct current engines are available. An alert is not model failure, fault diagnosis, statistical significance or maintenance advice.</caption><thead><tr><th scope="col">Input</th><th scope="col">Reference mean</th><th scope="col">Current mean</th><th scope="col">Shift in reference SD</th><th scope="col">Descriptive status</th></tr></thead><tbody id="monitoring-body"></tbody></table></div>
+        <p class="help">FD001 observed test endpoints and early-life proxies are not established healthy references. Missing reference, insufficient samples and no descriptive alert are different states. Recorded dataset/replay origin and immutable artifact identity are not established by the existing event schema.</p>
+      </section>
+    </div>
+    <footer>Private observation console. Simulation is not operational evidence. Evidence is read from curated historical records, not rerun training. No promotion controls or public recruiter-demo access are provided.</footer>
+  </main>
+</body>
+</html>

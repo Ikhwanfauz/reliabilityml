@@ -20,6 +20,8 @@ from reliabilityml.monitoring import initialize_storage, record_prediction
 from reliabilityml.features import SENSORS
 from reliabilityml.inference import predict_endpoint_rul
 from reliabilityml.dashboard_data import router as dashboard_router
+from reliabilityml.dashboard_evidence import router as evidence_router
+from reliabilityml.dashboard_monitoring import router as monitoring_router
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -33,6 +35,8 @@ async def lifespan(app):
 
 app = FastAPI(title="ReliabilityML FD001", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.include_router(dashboard_router)
+app.include_router(evidence_router)
+app.include_router(monitoring_router)
 STATIC = Path(__file__).with_name("static")
 PUBLIC_GET_PATHS = frozenset(("/health", "/dashboard", "/dashboard/app.js", "/dashboard/style.css"))
 
