@@ -197,3 +197,30 @@ or browser storage. Lock aborts requests and invalidates callbacks before
 clearing private views. Browser extensions, developer tools and an operator's
 password manager remain outside application control. Nonlocal use still
 requires an approved TLS/private-network boundary; this is not a public demo.
+
+## M06 Event Provenance Follow-Up
+
+New writes use owned storage schema 2, adding nullable `provenance_json`.
+An exact, owned schema-1 V2 database is migrated only by the existing writer
+transaction; migration and insert/commit failures roll back together. Original
+V1, unowned or altered databases remain refused. Read-only event/monitoring
+views and backup/restore accept exact owned schemas 1 and 2 without migration.
+No real database migration was performed during M06 development or replay.
+
+Provenance schema 2 binds events to the actual object returned by the trusted
+cached loader: canonical name/version, model/run IDs and approved artifact
+SHA-256. It does not obtain that identity from the currently configured URI.
+Changing the environment without clearing/restarting the model cache therefore
+cannot relabel the cached estimator. The URI column remains for compatibility.
+Legacy/null or invalid provenance is explicitly unverified and excluded from
+eligible monitoring counts, even when its URI names the champion. New verified
+events from a local export or alias no longer fail literal URI filtering.
+
+Operator-only `RELIABILITYML_MONITORING_RUN_ID` and optional
+`RELIABILITYML_MONITORING_SOURCE_SHA256` label controlled replays. The latter
+must be the approved FD001 test hash and requires a run ID. These are source
+declarations, not proof that caller observations came from that source; the
+isolated replay verifies every committed endpoint input against its generated
+payload before accepting its cohort. Browsers cannot set server provenance.
+The ordinary production dashboard still has no verified healthy reference and
+must not infer one from official-test endpoints, replay or an early-life proxy.

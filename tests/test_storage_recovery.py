@@ -20,7 +20,7 @@ def rows(path):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as connection:
         assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
         assert connection.execute("PRAGMA application_id").fetchone()[0] == monitoring._APPLICATION_ID
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == monitoring._SCHEMA_VERSION
         return connection.execute("SELECT * FROM prediction_events ORDER BY id").fetchall()
 
 
@@ -39,7 +39,7 @@ def test_online_roundtrip_preserves_committed_rows_and_allows_new_writes(paths):
     receipt = recovery.backup_database(source, backup)
     assert source.read_bytes() == original
     assert receipt["record_count"] == 2
-    assert receipt["schema_version"] == 1
+    assert receipt["schema_version"] == monitoring._SCHEMA_VERSION
     assert receipt["application_id"] == monitoring._APPLICATION_ID
     assert receipt["sha256"] == hashlib.sha256(backup.read_bytes()).hexdigest()
     assert rows(source) == rows(backup)
@@ -65,7 +65,7 @@ def test_invalid_source_rejected_without_output_or_source_mutation(paths, kind):
         with closing(sqlite3.connect(source)) as connection:
             sql = {
                 "unowned": "PRAGMA application_id=0",
-                "newer": "PRAGMA user_version=2",
+                "newer": "PRAGMA user_version=99",
                 "wrong-owner": "PRAGMA application_id=123",
                 "changed-schema": "ALTER TABLE prediction_events ADD COLUMN unexpected TEXT",
             }[kind]
@@ -221,7 +221,7 @@ def test_online_snapshot_is_consistent_during_another_writer(paths, monkeypatch)
                 connection.execute("BEGIN IMMEDIATE")
                 connection.execute(
                     "INSERT INTO prediction_events SELECT NULL, recorded_at_utc, 99, "
-                    "observed_cycle, predicted_rul_cycles, model_uri, endpoint_inputs_json "
+                    "observed_cycle, predicted_rul_cycles, model_uri, endpoint_inputs_json, provenance_json "
                     "FROM prediction_events LIMIT 1"
                 )
                 inserted.set()

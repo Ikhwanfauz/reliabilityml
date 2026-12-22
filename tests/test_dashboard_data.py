@@ -212,12 +212,13 @@ def test_events_readonly_keyset_filter_and_redaction(client, event_db):
     page = client.get("/dashboard/events?limit=2").json()
     assert [item["event_id"] for item in page["items"]] == [4, 3]
     assert page["next_before_id"] == 3
-    assert page["items"][0]["model_reference"] == approved
+    assert page["items"][0]["model_reference"] == "Artifact identity not recorded"
     assert page["items"][1]["model_reference"] == "Artifact identity not recorded"
     for item in page["items"]:
         assert set(item) == {"event_id", "recorded_at_utc", "engine_id", "observed_cycle",
-                             "predicted_rul_cycles", "model_reference", "provenance"}
-        assert item["provenance"] == "Event source not recorded; not a sensor trajectory"
+                             "predicted_rul_cycles", "model_reference", "provenance",
+                             "event_schema_version", "model_sha256", "monitoring_run_id"}
+        assert "Legacy or unverified" in item["provenance"]
     remaining = client.get("/dashboard/events?limit=2&before_id=3").json()
     assert [item["event_id"] for item in remaining["items"]] == [2, 1]
     assert remaining["next_before_id"] is None

@@ -10,6 +10,14 @@ import mlflow
 from reliabilityml import config
 from reliabilityml.evaluation_runner import load_trusted_model
 
+_verified_model = None
+_verified_identity = None
+
+
+def loaded_model_identity(model):
+    """Identity belongs to the verified cached object, never its configured URI."""
+    return dict(_verified_identity) if model is _verified_model else None
+
 
 def local_export(model_uri):
     """Resolve existing local exports; never download or execute artifact code."""
@@ -55,9 +63,14 @@ def local_export(model_uri):
 
 @lru_cache
 def get_model():
+    global _verified_model, _verified_identity
     model_uri = config.get_model_uri()
     if not model_uri:
         raise RuntimeError("RELIABILITYML_MODEL_URI is not set")
 
     mlflow.set_tracking_uri(config.MLFLOW_TRACKING_URI)
-    return load_trusted_model(local_export(model_uri))
+    model = load_trusted_model(local_export(model_uri))
+    from reliabilityml.monitoring_contract import approved_identity
+    _verified_identity = approved_identity()
+    _verified_model = model
+    return model

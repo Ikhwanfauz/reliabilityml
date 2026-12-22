@@ -61,10 +61,10 @@ def test_initialize_storage_is_versioned_and_idempotent(storage_path):
     assert storage_path.read_bytes() == original
     with closing(sqlite3.connect(storage_path)) as connection:
         assert connection.execute("PRAGMA application_id").fetchone() == (APPLICATION_ID,)
-        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (monitoring._SCHEMA_VERSION,)
         assert connection.execute("PRAGMA journal_mode").fetchone() == ("delete",)
         assert connection.execute("PRAGMA table_info(prediction_events)").fetchall() == (
-            EXPECTED_COLUMNS
+            EXPECTED_COLUMNS + [(7, "provenance_json", "TEXT", 0, None, 0)]
         )
         assert connection.execute("SELECT count(*) FROM prediction_events").fetchone() == (0,)
 

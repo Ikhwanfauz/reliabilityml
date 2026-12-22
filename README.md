@@ -67,6 +67,50 @@ No public recruiter-demo data, model comparison or monitoring panel is included
 in this dashboard batch. Retain the loopback/private-network boundary described
 in the private-service contract.
 
+### M06 Monitoring Verification
+
+Use `scripts/replay_monitoring_v2.py`, not the historical repository-local
+`scripts/check_drift.py` database path. With `PYTHONPATH` set to this workspace's
+`src`, an explicitly authorized replay in the existing environment is:
+
+```powershell
+& "C:\Users\ikhwa\miniconda3\envs\reliabilityml\python.exe" -B scripts/replay_monitoring_v2.py --model-dir "C:\Users\ikhwa\ReliabilityML\local_models\v2" --raw-dir "C:\Users\ikhwa\ReliabilityML\data\raw" --execute-authorized
+```
+
+The disposable schema-2 store and digest-checked version-1 reference record
+source hash, engine IDs, ordered columns, model identity, selection, threshold
+and run identity. Reference engines 31-60 and current engines 1-30 are disjoint,
+but are final observed endpoints from the same previously examined FD001 test
+file: neither healthy nor independent data-source validation. The paired shift
+adds five reference population SDs to sensor 2 at every observed cycle.
+
+Run `m06-0416fa36c1d84fc694183908b2a3f9df` (2026-12-22): 30/30 engines,
+zero overlap; normal **0/18 alerts**, shifted **1/18 alerts**. Sensor-2 offset
+was 2.0534314099954 dataset units; standardized mean shift changed from
+0.38472188365000154 to 4.615278116349369 at threshold 1.0. All 18 scores agreed
+with a separate numerical calculation (maximum absolute difference 0.0).
+Readiness selected 30 latest engines from 60 rows: zero invalid/unknown-artifact
+exclusions, with 30 superseded normal rows. Normal and shifted runs are scoped
+separately, never pooled as 60 independent current engines.
+
+Attempts reconciled: 60 commits and five failures/rejections (401:1, 422:1,
+inference 500:1, model/persistence 503:2), total 65. Worker time 20.360 seconds,
+supervised wall time 29.234 seconds, four CPUs, 120-second limit. Peak job
+committed memory 318844928 bytes is not RSS and is monitored, not hard-capped.
+Original export, raw data, registry/sidecars and historical evidence hashes
+were unchanged; no child processes remained. Output records complete reference
+metadata/digest and all scores; temporary stores/reference/results are deleted.
+No production reference is activated. These simulated shifts do not establish
+faults, degraded RUL accuracy, calibrated uncertainty or production behavior.
+
+Focused M06 verification: **344 passed, 1 skipped in 30.66 seconds**. The skip
+requires Windows symlink privileges. The suite covers provenance/model binding,
+reference corruption/incompatibility, 29/30 engine boundaries, duplicate/overlap
+rejection, transactional schema migration, legacy read-only compatibility,
+backup/recovery and private API failure semantics. No full regression was run.
+
+### Environment Setup
+
 Create and activate the dedicated Conda environment:
 
 ```bat

@@ -14,7 +14,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from reliabilityml import config
-from reliabilityml.model_runtime import get_model
+from reliabilityml.model_runtime import get_model, loaded_model_identity
+from reliabilityml.monitoring_contract import event_provenance
 from reliabilityml.monitoring import initialize_storage, record_prediction
 
 from reliabilityml.features import SENSORS
@@ -277,6 +278,7 @@ def predict(request: PredictionRequest, http_request: Request):
             predicted_rul_cycles=result["predicted_rul_cycles"],
             model_uri=config.get_model_uri("unset"),
             endpoint_inputs=endpoint_inputs,
+            provenance=event_provenance(loaded_model_identity(model)),
         )
     except (sqlite3.Error, OSError, ValueError):
         reject(http_request, 503, "persistence_unavailable", "Prediction persistence unavailable")

@@ -130,12 +130,14 @@ def events(
             if (connection.execute("PRAGMA application_id").fetchone()[0]
                     != monitoring._APPLICATION_ID
                     or connection.execute("PRAGMA user_version").fetchone()[0]
-                    != monitoring._SCHEMA_VERSION):
+                    not in (1, monitoring._SCHEMA_VERSION)):
                 raise ValueError("Unknown storage")
             if connection.execute("PRAGMA journal_mode").fetchone()[0].lower() != "delete":
                 raise ValueError("Unsupported journal mode")
             # Ownership is checked first so this helper cannot initialize a database.
-            monitoring._verify_or_initialize(connection)
+            version = monitoring._verify_or_initialize(connection)
+            provenance_column = ("CASE WHEN length(CAST(provenance_json AS BLOB)) <= 8192 "
+                                 "THEN provenance_json END" if version == 2 else "NULL")
             clauses, parameters = [], []
             if before_id is not None:
                 clauses.append("id < ?")
@@ -150,14 +152,17 @@ def events(
                 "CASE WHEN typeof(observed_cycle) = 'integer' THEN observed_cycle END, "
                 "CASE WHEN typeof(predicted_rul_cycles) IN ('integer', 'real') "
                 "THEN predicted_rul_cycles END, "
-                "CASE WHEN length(model_uri) <= 256 THEN model_uri END "
+                "CASE WHEN length(model_uri) <= 256 THEN model_uri END, "
+                + provenance_column + " "
                 "FROM prediction_events" + where + " ORDER BY id DESC LIMIT ?",
                 [*parameters, limit + 1],
             ).fetchall()
             if time.monotonic() >= deadline:
                 raise ValueError("Read budget exceeded")
         items = []
-        for event_id, recorded_at, unit, cycle, prediction, uri in rows[:limit]:
+        from reliabilityml.monitoring_contract import eligible_provenance
+        for event_id, recorded_at, unit, cycle, prediction, uri, raw_provenance in rows[:limit]:
+            provenance = eligible_provenance(raw_provenance)
             try:
                 timestamp = datetime.fromisoformat(recorded_at)
                 if timestamp.utcoffset() != timezone.utc.utcoffset(timestamp):
@@ -171,8 +176,12 @@ def events(
                 "observed_cycle": cycle if type(cycle) is int and cycle > 0 else None,
                 "predicted_rul_cycles": prediction if isinstance(prediction, (int, float))
                 and math.isfinite(prediction) else None,
-                "model_reference": approved_uri if uri == approved_uri else _UNKNOWN_MODEL,
-                "provenance": _PROVENANCE,
+                "model_reference": approved_uri if provenance else _UNKNOWN_MODEL,
+                "model_sha256": provenance["model_identity"]["sha256"] if provenance else None,
+                "event_schema_version": 2 if provenance else 1,
+                "monitoring_run_id": provenance["monitoring_run_id"] if provenance else None,
+                "provenance": ("Verified loaded artifact; source origin requires replay validation"
+                               if provenance else "Legacy or unverified artifact identity. " + _PROVENANCE),
             })
         return {"items": items, "next_before_id": items[-1]["event_id"]
                 if len(rows) > limit else None}

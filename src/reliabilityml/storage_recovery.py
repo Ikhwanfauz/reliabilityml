@@ -26,7 +26,7 @@ def _sha256(path, check):
 def _validate_snapshot(connection):
     """Reuse the schema contract without ever initializing unknown storage."""
     if (connection.execute("PRAGMA application_id").fetchone()[0] != monitoring._APPLICATION_ID
-            or connection.execute("PRAGMA user_version").fetchone()[0] != monitoring._SCHEMA_VERSION):
+            or connection.execute("PRAGMA user_version").fetchone()[0] not in (1, monitoring._SCHEMA_VERSION)):
         raise ValueError("Backup ownership or schema version mismatch")
     if connection.execute("PRAGMA journal_mode").fetchone()[0].lower() != "delete":
         raise ValueError("Backup requires the V2 DELETE journal contract")
@@ -81,6 +81,7 @@ def _transfer(source, destination, *, expected_sha256=None, timeout=5.0):
                 target.set_progress_handler(lambda: int(time.monotonic() >= deadline), 1000)
                 origin.backup(target, pages=64, progress=lambda *_: check(), sleep=0.05)
                 restored_count = _validate_snapshot(target)
+                restored_version = target.execute("PRAGMA user_version").fetchone()[0]
                 if restored_count != count:
                     raise ValueError("Snapshot record count mismatch")
             origin.rollback()
@@ -90,7 +91,7 @@ def _transfer(source, destination, *, expected_sha256=None, timeout=5.0):
         checksum = _sha256(destination, check)
         return {
             "record_count": restored_count, "application_id": monitoring._APPLICATION_ID,
-            "schema_version": monitoring._SCHEMA_VERSION, "sha256": checksum,
+            "schema_version": restored_version, "sha256": checksum,
             "wall_seconds": time.monotonic() - start,
         }
     except BaseException:

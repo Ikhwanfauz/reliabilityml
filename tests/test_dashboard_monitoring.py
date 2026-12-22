@@ -4,6 +4,7 @@ from contextlib import closing
 import json
 import sqlite3
 from unittest.mock import Mock
+from reliabilityml.monitoring_contract import event_provenance, approved_identity
 
 from fastapi.testclient import TestClient
 import pandas as pd
@@ -41,6 +42,8 @@ def record(event_id, engine=None, **changes):
         "recorded_at_utc": "2026-01-02T00:00:00+00:00", "observed_cycle": 10,
         "predicted_rul_cycles": 50.0, "model_uri": dashboard._MODEL_URI,
         "endpoint_inputs_json": json.dumps(dict.fromkeys(dashboard._INPUTS, 1.0)),
+        "provenance_json": (json.dumps(event_provenance(approved_identity()))
+                            if changes.get("model_uri", dashboard._MODEL_URI) == dashboard._MODEL_URI else None),
         **changes,
     }
 
@@ -50,7 +53,7 @@ def insert(path, rows):
         connection.executemany(
             "INSERT INTO prediction_events VALUES "
             "(:id, :recorded_at_utc, :engine_id, :observed_cycle, "
-            ":predicted_rul_cycles, :model_uri, :endpoint_inputs_json)", rows,
+            ":predicted_rul_cycles, :model_uri, :endpoint_inputs_json, :provenance_json)", rows,
         )
         connection.commit()
 
@@ -117,11 +120,38 @@ def test_latest_selection_precedes_identity_and_value_validation(client, event_d
 
 @pytest.mark.parametrize("uri", ["/local/model", "file:///private/model", "models:/ReliabilityML-FD001-RUL/1",
                                  "models:/ReliabilityML-FD001-RUL/2/", "models:/other/2"])
-def test_only_canonical_stored_identity_is_eligible(client, event_db, uri):
+def test_legacy_uri_alone_cannot_attest_artifact_identity(client, event_db, uri):
     insert(event_db, [record(1, model_uri=uri)])
     current = client.get("/dashboard/monitoring").json()["current"]
     assert current["eligible_distinct_engines"] == 0
     assert current["unknown_model_rows"] == 1
+
+
+def test_verified_local_export_is_eligible_without_literal_uri_match(client, event_db):
+    insert(event_db, [record(1, model_uri="C:/approved/local/export",
+                             provenance_json=json.dumps(event_provenance(approved_identity())))])
+    assert client.get("/dashboard/monitoring").json()["current"]["eligible_distinct_engines"] == 1
+
+
+def test_schema_one_events_remain_readonly_legacy_without_false_attestation(client):
+    path = config.get_v2_db_path()
+    with closing(sqlite3.connect(path)) as connection:
+        connection.execute(monitoring._CREATE_EVENTS_V1)
+        connection.execute(f"PRAGMA application_id={monitoring._APPLICATION_ID}")
+        connection.execute("PRAGMA user_version=1")
+        connection.execute(
+            "INSERT INTO prediction_events VALUES (1, '2026-01-02T00:00:00+00:00',1,31,42.0,?,?)",
+            (dashboard._MODEL_URI, json.dumps(dict.fromkeys(dashboard._INPUTS, 1.0))),
+        )
+        connection.commit()
+    before = path.read_bytes()
+    body = client.get("/dashboard/monitoring").json()
+    assert body["current"]["eligible_distinct_engines"] == 0
+    assert body["current"]["unknown_model_rows"] == 1
+    item = client.get("/dashboard/events").json()["items"][0]
+    assert item["event_schema_version"] == 1 and item["model_sha256"] is None
+    assert "Legacy" in item["provenance"]
+    assert path.read_bytes() == before
 
 
 @pytest.mark.parametrize("payload", ["{}", "[]", "null", "not-json", "[" * 1500,

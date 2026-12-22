@@ -14,6 +14,7 @@ import pandas as pd
 from reliabilityml import config, monitoring
 from reliabilityml.drift import compare_mean_shift
 from reliabilityml.features import SENSORS
+from reliabilityml.monitoring_contract import eligible_provenance
 
 
 router = APIRouter(prefix="/dashboard")
@@ -58,7 +59,7 @@ def summarize_current(records):
             continue
         # A newer invalid or unknown-model event must suppress older valid ones.
         seen.add(engine)
-        if row["model_uri"] != _MODEL_URI:
+        if eligible_provenance(row.get("provenance_json")) is None:
             unknown += 1
             continue
         try:
@@ -92,7 +93,7 @@ def summarize_current(records):
                         + _REFERENCE_MESSAGE if count < _MINIMUM else _REFERENCE_MESSAGE),
         },
         "limits": [
-            "Event provenance is unknown; endpoint inputs are not sensor trajectories.",
+            "Dataset provenance is unknown outside validated replay; legacy events lack verified artifact identity; endpoint inputs are not sensor trajectories.",
             "Descriptive drift is not prediction accuracy, fault detection, or a health classification.",
         ],
         "threshold": 1.0,
@@ -161,11 +162,13 @@ def monitoring_summary():
             if (connection.execute("PRAGMA application_id").fetchone()[0]
                     != monitoring._APPLICATION_ID
                     or connection.execute("PRAGMA user_version").fetchone()[0]
-                    != monitoring._SCHEMA_VERSION):
+                    not in (1, monitoring._SCHEMA_VERSION)):
                 raise ValueError("Unknown storage")
             if connection.execute("PRAGMA journal_mode").fetchone()[0].lower() != "delete":
                 raise ValueError("Unsupported journal mode")
-            monitoring._verify_or_initialize(connection)
+            version = monitoring._verify_or_initialize(connection)
+            provenance_column = ("CASE WHEN length(CAST(provenance_json AS BLOB)) <= 8192 "
+                                 "THEN provenance_json END" if version == 2 else "NULL")
             cursor = connection.execute(
                 "SELECT id, "
                 "CASE WHEN typeof(engine_id) = 'integer' THEN engine_id END AS engine_id, "
@@ -177,7 +180,8 @@ def monitoring_summary():
                 "AND length(CAST(model_uri AS BLOB)) <= 256 THEN model_uri END AS model_uri, "
                 "CASE WHEN typeof(endpoint_inputs_json) = 'text' "
                 "AND length(CAST(endpoint_inputs_json AS BLOB)) <= 8192 "
-                "THEN endpoint_inputs_json END AS endpoint_inputs_json "
+                "THEN endpoint_inputs_json END AS endpoint_inputs_json, "
+                + provenance_column + " AS provenance_json "
                 "FROM prediction_events ORDER BY id DESC LIMIT ?", (_SCAN_LIMIT + 1,),
             )
             names = [column[0] for column in cursor.description]
