@@ -1154,14 +1154,14 @@ def setup_phase(monkeypatch, tmp_path, phase="pilot", case="lstm32", fold=1, *,
     }
     monkeypatch.setattr(
         runner, "finalized_pilot",
-        lambda base: {**pilot_reference, "reports": []},
+        lambda base, **kwargs: {**pilot_reference, "reports": []},
     )
     monkeypatch.setattr(runner, "capacity_projection", lambda reports: {"synthetic": True})
 
     def synthetic_phase_binding(b, p, reviewed=None, attempt_id=None):
         result = {
             **b, "phase": p,
-            **({"pilot_reference": pilot_reference} if p == "full" else {}),
+            **({"pilot_reference": pilot_reference} if p in ("full", "full-continue") else {}),
         }
         if attempt_id is not None:
             if attempt_id != "attempt-2" or p != "pilot" or attempt_reference is None:
@@ -1558,6 +1558,91 @@ def test_worker_rf_matched_hyperparameters_pilot_no_predict_full_predictions(
         assert model.predict_calls == 0
         assert "predictions_sha256" not in result
         assert not (state.scratch / "predictions.npy").exists()
+
+
+@pytest.mark.parametrize("case,fold", runner.FULL_CONTINUE_CASES)
+def test_continuation_worker_real_neural_and_rf_paths(case, fold, tmp_path, monkeypatch):
+    import threadpoolctl
+    from sklearn import ensemble
+
+    profile = "main" if case == "rf-matched" else "tensorflow"
+    state = setup_phase(
+        monkeypatch, tmp_path, phase="full-continue", case=case, fold=fold,
+        base={profile + "_interpreter_sha256": legacy.byte_hash(sys.executable)},
+        identity=make_identity(fold=fold),
+    )
+    monkeypatch.chdir(state.scratch)
+    config = runner.load_config()
+    monkeypatch.setattr(runner, "runtime", lambda p: dict(config[p + "_runtime"]))
+    monkeypatch.setattr(supervisor, "process_affinity", lambda: 0b1111)
+    monkeypatch.setattr(threadpoolctl, "threadpool_info", lambda: [{"num_threads": 4}])
+    monkeypatch.setattr(legacy, "_frozen", lambda: None)
+    gate = Mock(return_value={"execution_ready": True, "stop_reasons": []})
+    monkeypatch.setattr(legacy, "preflight", gate)
+    monkeypatch.setattr(runner.shutil, "disk_usage", lambda path: SimpleNamespace(free=10 * 1024**3))
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    forbidden = Mock(side_effect=AssertionError("No subprocess, probe or real model allowed"))
+    monkeypatch.setattr(supervisor, "supervise", forbidden)
+    monkeypatch.setattr(runner, "startup_probe", forbidden)
+
+    tf, neural = fake_tf()
+    tf.sysconfig = SimpleNamespace(get_build_info=Mock(return_value={"is_cuda_build": False}))
+    tf.config = SimpleNamespace(
+        set_visible_devices=Mock(), get_visible_devices=Mock(return_value=[]),
+        threading=SimpleNamespace(
+            set_intra_op_parallelism_threads=Mock(), set_inter_op_parallelism_threads=Mock(),
+        ),
+        experimental=SimpleNamespace(enable_op_determinism=Mock()),
+    )
+    monkeypatch.setitem(sys.modules, "tensorflow", tf)
+    rf_calls = []
+
+    class FakeRF:
+        def __init__(self, **kwargs):
+            assert kwargs == config["rf"]
+
+        def fit(self, x, y):
+            rf_calls.append((x.copy(), y.copy()))
+            return self
+
+        def predict(self, x):
+            return np.arange(len(x), dtype=np.float32)
+
+    monkeypatch.setattr(ensemble, "RandomForestRegressor", FakeRF)
+    # Real worker, transfer checks and train_neural; only model backends are fake.
+    result = runner.worker(state.scratch, execute_authorized=True)
+    assert (result["status"], result["case"], result["fold"]) == ("PASS", case, fold)
+    assert result["predictions_sha256"] == legacy.byte_hash(state.scratch / "predictions.npy")
+    np.testing.assert_array_equal(
+        np.load(state.scratch / "predictions.npy", allow_pickle=False), np.arange(4, dtype=np.float32),
+    )
+    if case == "rf-matched":
+        assert len(rf_calls) == 1 and not neural["models"]
+        np.testing.assert_array_equal(rf_calls[0][0], state.arrays["rf_x"])
+        assert gate.call_count == 1
+    else:
+        assert not rf_calls and len(neural["models"]) == 2
+        assert result["training"]["refit_performed"] is True
+        assert result["training"]["refit_epochs"] == result["training"]["best_epoch"] == 2
+        assert neural["models"][0].fit_calls[0]["kwargs"]["epochs"] == config["maximum_epochs"]
+        np.testing.assert_array_equal(neural["models"][1].fit_calls[0]["x"], state.arrays["train_x"])
+        assert gate.call_count == 2
+        tf.config.set_visible_devices.assert_called_once_with([], "GPU")
+    forbidden.assert_not_called()
+
+
+@pytest.mark.parametrize("case,fold", [
+    ("lstm32", None), ("gru32", None), ("lstm32", 1), ("gru32", 1),
+    ("lstm32", 2), ("gru32", 4), ("gru32", 2.0),
+])
+def test_continuation_neural_guard_rejects_unauthorized_fold(case, fold, monkeypatch):
+    forbidden = Mock(side_effect=AssertionError("Rejected case must not reach a model"))
+    monkeypatch.setattr(runner, "make_model", forbidden)
+    with pytest.raises(ValueError, match="Unapproved continuation case/fold"):
+        runner.train_neural(
+            {}, case, "full-continue", execute_authorized=True, tf_module=object(), fold=fold,
+        )
+    forbidden.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -4272,7 +4357,7 @@ def test_attempt_2_namespace_binding_claim_and_shared_lock(tmp_path, monkeypatch
 
     with pytest.raises(ValueError, match="limited to the pilot phase"):
         runner.paths("full", "attempt-2")
-    for invalid in ("attempt-1", "attempt-3"):
+    for invalid in ("attempt-1", "attempt-4"):
         with pytest.raises(ValueError, match="Only separately authorized attempt-2"):
             runner.paths("pilot", invalid)
     with pytest.raises(ValueError, match="limited to the pilot phase"):

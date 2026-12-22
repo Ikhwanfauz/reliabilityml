@@ -49,6 +49,22 @@ ATTEMPT_1_FILE_SHA256 = {
     "lstm32-f1.json": "26572391f70d66bd1636a76fddd42aad90ef80d599f5253b3953aef9aa901e5f",
 }
 ATTEMPT_2_DIRECTORY = "m02-d-fd003-v1-pilot-attempt-2"
+ATTEMPT_3_DIRECTORY = "m02-d-fd003-v1-pilot-attempt-3"
+ATTEMPT_3_FINALIZED_SHA256 = "46823da6406637129fe695af995a565d1648ae834a13492b5d1c7eda85a6899d"
+# Continuation of the interrupted full evaluation: only the five cases that
+# never started. Budget is exactly the five case reservations (3 neural x 605
+# + 2 RF x 125 = 2065 s) with minimal headroom; the original full claim is
+# preserved byte-for-byte and is never reset or reused.
+FULL_CONTINUE_DIRECTORY = "m02-d-fd003-v1-full-continue-attempt-2"
+FULL_CONTINUE_ORIGINAL_NAMESPACE = "m02-d-fd003-v1-full"
+FULL_CONTINUE_BUDGET_SECONDS = 2100
+FULL_CONTINUE_CASES = (
+    ("gru32", 2),
+    ("rf-matched", 2),
+    ("lstm32", 3),
+    ("gru32", 3),
+    ("rf-matched", 3),
+)
 WORKER_FAILURE_STAGES = frozenset({
     "worker_startup", "transfer_validation", "runtime_validation",
     "cpu_affinity", "tensorflow_import", "resource_check", "training",
@@ -93,6 +109,18 @@ def load_config():
     return value
 
 
+def phase_budget_seconds(phase):
+    """Budget limit for a phase; config-owned for pilot/full, sized for the
+    continuation phase so it cannot cover any case outside its five-case set."""
+    c = load_config()
+    key = phase + "_budget_seconds"
+    if key in c:
+        return c[key]
+    if phase == "full-continue":
+        return FULL_CONTINUE_BUDGET_SECONDS
+    raise ValueError("Unknown phase budget")
+
+
 def matrix(phase):
     c = load_config()
     if phase == "pilot":
@@ -104,6 +132,11 @@ def matrix(phase):
         return [
             (case, fold, c["rf_worker_seconds"] if case == CASES[2] else c["neural_worker_seconds"])
             for fold in c["folds"] for case in CASES
+        ]
+    if phase == "full-continue":
+        return [
+            (case, fold, c["rf_worker_seconds"] if case == CASES[2] else c["neural_worker_seconds"])
+            for case, fold in FULL_CONTINUE_CASES
         ]
     raise ValueError("Unknown phase")
 
@@ -618,7 +651,7 @@ def startup_probe(interpreter):
 
 class DLBudget(legacy.BatchBudget):
     def limit(self):
-        return load_config()[self.binding["phase"] + "_budget_seconds"]
+        return phase_budget_seconds(self.binding["phase"])
 
     def _allowed_cases(self):
         return {case_key(case, fold): cap for case, fold, cap in matrix(self.binding["phase"])}
@@ -628,10 +661,10 @@ def _validate_attempt_selection(phase, attempt_id=None):
     matrix(phase)
     if attempt_id is None:
         return None
-    if attempt_id != "attempt-2":
-        raise ValueError("Only separately authorized attempt-2 is supported")
+    if attempt_id not in ("attempt-2", "attempt-3"):
+        raise ValueError("Only separately authorized attempt-2 or attempt-3 is supported")
     if phase != "pilot":
-        raise ValueError("Attempt 2 is limited to the pilot phase")
+        raise ValueError(f"Attempt {attempt_id[-1]} is limited to the pilot phase")
     return attempt_id
 
 
@@ -812,7 +845,12 @@ def startup_probe_only(interpreter=None, raw_dir=None):
 def paths(phase, attempt_id=None):
     attempt = _validate_attempt_selection(phase, attempt_id)
     base = ROOT / "evidence"
-    name = ATTEMPT_2_DIRECTORY if attempt == "attempt-2" else "m02-d-fd003-v1-" + phase
+    name = {
+        "attempt-2": ATTEMPT_2_DIRECTORY,
+        "attempt-3": ATTEMPT_3_DIRECTORY,
+    }.get(attempt, "m02-d-fd003-v1-" + phase)
+    if phase == "full-continue":
+        name = FULL_CONTINUE_DIRECTORY
     # Shared execution lock prevents concurrent FD001/FD003 training.
     result = (base / name, base / (name + ".claim.json"), base / "m02-b-execution.lock")
     if any(p.resolve() != p or p.is_symlink() or not p.is_relative_to(ROOT) for p in result):
@@ -967,15 +1005,15 @@ def prepare_fold(history, membership, context):
 
 
 def selected_arrays(arrays, case, phase):
-    if case not in CASES or phase not in ("pilot", "full"):
+    if case not in CASES or phase not in ("pilot", "full", "full-continue"):
         raise ValueError("Unknown FD003 case/phase")
     if case == CASES[2]:
         mapping = {"train_x": "rf_x", "train_y": "train_y"}
-        if phase == "full":
+        if phase in ("full", "full-continue"):
             mapping["eval_x"] = "rf_eval_x"
         return {name: arrays[key] for name, key in mapping.items()}
     names = ["train_x", "train_y", "inner_indices", "stop_x", "stop_y"]
-    if phase == "full":
+    if phase in ("full", "full-continue"):
         names.append("eval_x")
     return {name: arrays[name] for name in names}
 
@@ -983,14 +1021,14 @@ def selected_arrays(arrays, case, phase):
 def validate_arrays(arrays, case, phase, identity):
     import numpy as np
 
-    if case not in CASES or phase not in ("pilot", "full"):
+    if case not in CASES or phase not in ("pilot", "full", "full-continue"):
         raise ValueError("Unknown FD003 case/phase")
     neural = case != CASES[2]
     expected = (
         {"train_x", "train_y", "inner_indices", "stop_x", "stop_y"}
         if neural else {"train_x", "train_y"}
     )
-    if phase == "full":
+    if phase in ("full", "full-continue"):
         expected.add("eval_x")
     if set(arrays) != expected:
         raise ValueError("Transfer must exclude outer labels and unexpected arrays")
@@ -1173,7 +1211,7 @@ def run_case_worker(arrays, identity, base, binding, case, fold, out, budget, in
         if result.get("status") != "PASS" or (result.get("case"), result.get("fold")) != (case, fold):
             raise ValueError("Worker result identity mismatch")
         predictions = None
-        if phase == "full":
+        if phase in ("full", "full-continue"):
             stage = "prediction_validation"
             p = scratch / "predictions.npy"
             if p.is_symlink() or p.stat().st_size > 4096 or legacy.byte_hash(p) != result["predictions_sha256"]:
@@ -1332,6 +1370,96 @@ def summarize_full(records, config):
     return output
 
 
+def verify_original_full_cases():
+    """Bind the continuation to the four completed full-phase cases, read-only."""
+    evidence = ROOT / "evidence"
+    out = evidence / FULL_CONTINUE_ORIGINAL_NAMESPACE
+    claim = evidence / (FULL_CONTINUE_ORIGINAL_NAMESPACE + ".claim.json")
+    budget_path = out / "budget.json"
+    for path in (out, claim, budget_path):
+        if path.is_symlink() or not path.resolve().is_relative_to(ROOT):
+            raise ValueError("Unsafe original full-phase path")
+    if not out.is_dir() or not claim.is_file() or not budget_path.is_file():
+        raise RuntimeError("Interrupted original full phase required")
+    data = json.loads(budget_path.read_text())
+    result = {}
+    for key in ("lstm32-f1", "gru32-f1", "rf-matched-f1", "lstm32-f2"):
+        item = data.get("cases", {}).get(key)
+        if not item or item.get("status") != "PASS":
+            raise ValueError("Original full case missing or not PASS")
+        digest = item.get("result_sha256")
+        if (
+            type(digest) is not str or len(digest) != 64
+            or any(character not in "0123456789abcdef" for character in digest)
+        ):
+            raise ValueError("Original full case hash invalid")
+        p = out / (key + ".json")
+        if p.is_symlink() or not p.is_file() or legacy.byte_hash(p) != digest:
+            raise ValueError("Original full case evidence changed")
+        result[key] = digest
+    return result
+
+
+def summarize_continue(out, records, budget, config):
+    selected = [r for r in records if r.get("phase") == "full-continue"]
+    expected = {(case, fold) for case, fold in FULL_CONTINUE_CASES}
+    if {(r["case"], r["fold"]) for r in selected} != expected or len(selected) != len(expected):
+        raise ValueError("Incomplete continuation matrix: no continuation summary is published")
+    for record in selected:
+        legacy._compatible([o for o in selected if o is not record], record)
+    raw = [r.get("raw") or {} for r in selected]
+    bands = ("0-30", "31-100", ">100")
+
+    def pool(field):
+        vals = [s.get(field) for s in raw if type(s.get(field)) in (int, float)]
+        return float(sum(vals) / len(vals)) if vals else None
+
+    def band_pool(band):
+        vals = []
+        for s in raw:
+            by = s.get("by_actual_rul") or {}
+            v = by.get(band) or {}
+            if type(v.get("mae")) in (int, float) and type(v.get("rmse")) in (int, float):
+                vals.append((float(v["mae"]), float(v["rmse"])))
+        if not vals:
+            return {"count": 0, "mae": None, "rmse": None}
+        return {
+            "count": len(vals),
+            "mae": float(sum(v[0] for v in vals) / len(vals)),
+            "rmse": math.sqrt(sum(v[1] ** 2 for v in vals) / len(vals)),
+        }
+
+    output = {
+        "phase": "full-continue",
+        "evaluation_scope": config["evaluation_scope"],
+        "assessment": config["assessment"],
+        "ranking": None,
+        "continuation_of": FULL_CONTINUE_ORIGINAL_NAMESPACE,
+        "reused_case_sha256": verify_original_full_cases(),
+        "case_count": len(FULL_CONTINUE_CASES),
+        "case_result_sha256": {
+            case_key(case, fold): budget.data["cases"][case_key(case, fold)]["result_sha256"]
+            for case, fold in FULL_CONTINUE_CASES
+        },
+        "pooled_raw_mae": pool("mae"),
+        "pooled_raw_rmse": pool("rmse"),
+        "by_actual_rul": {band: band_pool(band) for band in bands},
+        "wall_seconds": float(sum(r.get("resources", {}).get("wall_seconds", 0) for r in selected)),
+        "peak_job_commit_bytes": int(max(r.get("resources", {}).get("peak_job_commit_bytes", 0) for r in selected)),
+        "worker_seconds": float(sum(r.get("worker_seconds", 0) for r in selected)),
+        "fit_seconds": float(sum(r.get("training", {}).get("fit_seconds", r.get("training", {}).get("inner_fit_seconds", 0)) for r in selected)),
+        "limitations": [
+            "Continuation covers only the five cases the interrupted full phase did not start",
+            "Four previously completed full-phase cases are reused unmodified",
+            "RAM monitoring-only",
+            "CPU affinity/pools limited to four; OS helper threads may exceed four",
+            "Within-FD003 development CV only; not cross-dataset transfer",
+            "No official-test assessment or outer-100 independent generalization",
+        ],
+    }
+    return output
+
+
 def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resume=False, reviewed_pilot=None, attempt_id=None):
     if not execute_authorized:
         raise PermissionError("Separate CEO phase execution approval required")
@@ -1388,8 +1516,11 @@ def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resum
                 static_integrity(base)
                 if attempt is not None:
                     _verify_attempt_2_binding(bound)
-                if phase == "full":
-                    current = finalized_pilot(base)
+                if phase in ("full", "full-continue"):
+                    current = (
+                        finalized_pilot(base, attempt_id="attempt-3")
+                        if phase == "full-continue" else finalized_pilot(base)
+                    )
                     if {k: v for k, v in current.items() if k != "reports"} != bound["pilot_reference"]:
                         raise ValueError("Finalized pilot changed")
                 budget.begin(key, cap)
@@ -1409,7 +1540,7 @@ def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resum
                         arrays, identity, base, bound, case, fold, out, budget, interpreter, reviewed_pilot,
                     )
                     case_stage = "result_recording"
-                    if phase == "full":
+                    if phase in ("full", "full-continue"):
                         import numpy as np
                         from reliabilityml.evaluation_metrics import endpoint_metrics
 
@@ -1471,8 +1602,12 @@ def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resum
                     },
                     "full_requires_separate_approval_and_resource_review": True,
                 }
-            else:
+            elif phase == "full":
                 summary = summarize_full(records, c)
+            elif phase == "full-continue":
+                summary = summarize_continue(out, records, budget, c)
+            else:
+                raise ValueError("Unknown phase for summary")
             if attempt is not None:
                 summary["attempt_id"] = attempt
             static_integrity(base)
@@ -1502,7 +1637,7 @@ def run(raw_dir, phase="pilot", *, execute_authorized=False, create=False, resum
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-dir", type=Path, help="Approved read-only FD003 directory or CMAPSSData.zip")
-    parser.add_argument("--phase", choices=("pilot", "full"), default="pilot")
+    parser.add_argument("--phase", choices=("pilot", "full", "full-continue"), default="pilot")
     parser.add_argument("--execute-authorized", action="store_true")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--create-attempt", action="store_true")
@@ -1570,6 +1705,13 @@ def phase_binding(base, phase, reviewed_pilot=None, attempt_id=None):
             raise PermissionError("Separate full approval and exact finalized pilot resource review required")
         capacity_projection(reference["reports"])
         result["pilot_reference"] = {k: v for k, v in reference.items() if k != "reports"}
+    elif phase == "full-continue":
+        reference = finalized_pilot(base, attempt_id="attempt-3")
+        if reviewed_pilot != reference["finalized_sha256"]:
+            raise PermissionError("Separate full approval and exact finalized pilot resource review required")
+        capacity_projection(reference["reports"])
+        result["pilot_reference"] = {k: v for k, v in reference.items() if k != "reports"}
+        result["original_case_sha256"] = verify_original_full_cases()
     return result
 
 
@@ -1583,8 +1725,13 @@ def create_phase(binding, shared, *, clock=None):
         raise RuntimeError("Held global execution lock required")
     if out.exists() or claim.exists():
         raise FileExistsError("Phase allowance already consumed; never reset")
-    if phase == "full":
-        reference = finalized_pilot({k: v for k, v in binding.items() if k not in ("phase", "pilot_reference")})
+    if phase in ("full", "full-continue"):
+        base = {k: v for k, v in binding.items() if k not in ("phase", "pilot_reference")}
+        if phase == "full-continue":
+            base.pop("original_case_sha256", None)
+            reference = finalized_pilot(base, attempt_id="attempt-3")
+        else:
+            reference = finalized_pilot(base)
         if binding.get("pilot_reference") != {k: v for k, v in reference.items() if k != "reports"}:
             raise ValueError("Pilot review binding changed")
         capacity_projection(reference["reports"])
@@ -1593,7 +1740,7 @@ def create_phase(binding, shared, *, clock=None):
         raise ValueError("Invalid allocation clock")
     value = {
         "version": 1, "phase": phase, "started": now,
-        "budget_seconds": load_config()[phase + "_budget_seconds"], "binding": binding,
+        "budget_seconds": phase_budget_seconds(phase), "binding": binding,
     }
     with claim.open("x", encoding="utf-8", newline="\n") as stream:
         json.dump(value, stream, allow_nan=False)
@@ -1623,7 +1770,7 @@ def read_phase(binding, *, worker_key=None, finalized=False, clock=None):
     data = json.loads((out / "budget.json").read_text())
     now = time.time() if clock is None else clock()
     started = claim.get("started")
-    limit = load_config()[phase + "_budget_seconds"]
+    limit = phase_budget_seconds(phase)
     if (
         type(started) not in (int, float) or not math.isfinite(started)
         or not math.isfinite(now) or now < started
@@ -1684,8 +1831,41 @@ def read_phase(binding, *, worker_key=None, finalized=False, clock=None):
     return out, bound, data
 
 
-def finalized_pilot(base):
-    out, _, data = read_phase({**base, "phase": "pilot"}, finalized=True)
+def finalized_pilot(base, *, attempt_id=None):
+    if attempt_id is None:
+        binding = {**base, "phase": "pilot"}
+        claim_path = paths("pilot")[1]
+    else:
+        if attempt_id != "attempt-3":
+            raise ValueError("Only finalized Attempt 3 may be selected explicitly")
+        out, claim_path, _ = paths("pilot", attempt_id=attempt_id)
+        expected = {"budget.json", "summary.json", "finalized.json"} | {
+            case_key(case, fold) + ".json" for case, fold, _ in matrix("pilot")
+        }
+        if not out.is_dir() or not claim_path.is_file():
+            raise RuntimeError("Finalized Attempt 3 pilot required")
+        entries = list(out.iterdir())
+        if {p.name for p in entries} != expected or any(p.is_symlink() or not p.is_file() for p in entries):
+            raise ValueError("Attempt 3 evidence file set changed")
+        if legacy.byte_hash(out / "finalized.json") != ATTEMPT_3_FINALIZED_SHA256:
+            raise ValueError("Attempt 3 finalized receipt changed")
+        binding = json.loads(claim_path.read_text())["binding"]
+        if binding.get("phase") != "pilot" or binding.get("attempt_id") != attempt_id:
+            raise ValueError("Attempt 3 identity changed")
+        historical_base = {
+            k: v for k, v in binding.items()
+            if k not in ("phase", "attempt_id", "attempt_1_reference", "attempt_2_reference")
+        }
+        static_integrity(base, check_main_runtime=False)
+        # Retain historical receipts. Only this runner's implementation may differ.
+        if (
+            {k: v for k, v in base.items() if k != "source_sha256"}
+            != {k: v for k, v in historical_base.items() if k != "source_sha256"}
+            or {k: v for k, v in base["source_sha256"].items() if k != SOURCE_FILES[0]}
+            != {k: v for k, v in historical_base["source_sha256"].items() if k != SOURCE_FILES[0]}
+        ):
+            raise ValueError("Attempt 3 source/runtime binding mismatch")
+    out, historical_bound, data = read_phase(binding, finalized=True)
     caps = {case_key(case, fold): cap for case, fold, cap in matrix("pilot")}
     reports = [
         json.loads((out / (case_key(case, fold) + ".json")).read_text())
@@ -1697,8 +1877,12 @@ def finalized_pilot(base):
         "finalized_sha256": legacy.byte_hash(out / "finalized.json"),
         "budget_sha256": legacy.byte_hash(out / "budget.json"),
         "summary_sha256": legacy.byte_hash(out / "summary.json"),
-        "claim_sha256": legacy.byte_hash(paths("pilot")[1]),
+        "claim_sha256": legacy.byte_hash(claim_path),
         "case_sha256": {k: v["result_sha256"] for k, v in data["cases"].items()},
+        **({
+            "namespace": ATTEMPT_3_DIRECTORY, "attempt_id": attempt_id,
+            "historical_reproducibility": historical_bound,
+        } if attempt_id is not None else {}),
         "reports": reports,
     }
 
@@ -1797,7 +1981,7 @@ def preflight(raw_dir=None, interpreter=None, phase="pilot", reviewed_pilot=None
             phase_binding(base, phase, reviewed_pilot, attempt_id=attempt)
         )
         out, claim, _ = paths(phase, attempt) if attempt is not None else paths(phase)
-        remaining = c[phase + "_budget_seconds"]
+        remaining = phase_budget_seconds(phase)
         required = sum(cap + 5 for _, _, cap in matrix(phase))
         if out.exists() or claim.exists():
             _, _, data = read_phase(binding)
@@ -1891,11 +2075,13 @@ def training_resource_check():
     return report
 
 
-def train_neural(arrays, kind, phase, *, execute_authorized=False, tf_module=None):
+def train_neural(arrays, kind, phase, *, execute_authorized=False, tf_module=None, fold=None):
     if not execute_authorized:
         raise PermissionError("Explicit supervised execution required")
-    if kind not in CASES[:2] or phase not in ("pilot", "full"):
+    if kind not in CASES[:2] or phase not in ("pilot", "full", "full-continue"):
         raise ValueError("Unapproved neural case/phase")
+    if phase == "full-continue" and (type(fold) is not int or (kind, fold) not in FULL_CONTINUE_CASES):
+        raise ValueError("Unapproved continuation case/fold")
     import numpy as np
 
     if tf_module is None:
@@ -1998,6 +2184,8 @@ def worker(scratch, *, execute_authorized=False):
             raise ValueError("Transfer lacks coordinator's active ledger receipt")
         manifest, arrays = read_transfer(scratch, spec["transfer_sha256"], binding, spec["key"])
         kind = manifest["case"]
+        if phase == "full-continue" and (kind, manifest["fold"]) not in FULL_CONTINUE_CASES:
+            raise ValueError("Unapproved continuation case/fold")
         stage = "runtime_validation"
         worker_runtime_integrity(base, kind)
         profile = "main" if kind == CASES[2] else "tensorflow"
@@ -2023,7 +2211,7 @@ def worker(scratch, *, execute_authorized=False):
                 model = RandomForestRegressor(**load_config()["rf"])
                 model.fit(arrays["train_x"], arrays["train_y"])
                 predictions = None
-                if phase == "full":
+                if phase in ("full", "full-continue"):
                     predictions = np.asarray(model.predict(arrays["eval_x"]), dtype=np.float32)
                     if predictions.shape != (manifest["identity"]["sample_count"],) or not np.isfinite(predictions).all():
                         raise ValueError("Invalid RF predictions")
@@ -2049,6 +2237,7 @@ def worker(scratch, *, execute_authorized=False):
                 stage = "training"
                 training, predictions = train_neural(
                     arrays, kind, phase, execute_authorized=True, tf_module=tf,
+                    **({"fold": manifest["fold"]} if phase == "full-continue" else {}),
                 )
             stage = "result_validation"
             pools = [
@@ -2062,7 +2251,7 @@ def worker(scratch, *, execute_authorized=False):
             "training": training, "threadpools": pools, "runtime": runtime(profile),
             "worker_seconds": time.monotonic() - start,
         }
-        if phase == "full":
+        if phase in ("full", "full-continue"):
             if (
                 predictions is None
                 or predictions.shape != (manifest["identity"]["sample_count"],)
