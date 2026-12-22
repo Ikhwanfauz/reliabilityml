@@ -4,12 +4,13 @@ import logging
 import sqlite3
 import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from reliabilityml import config
@@ -18,6 +19,7 @@ from reliabilityml.monitoring import initialize_storage, record_prediction
 
 from reliabilityml.features import SENSORS
 from reliabilityml.inference import predict_endpoint_rul
+from reliabilityml.dashboard_data import router as dashboard_router
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -30,6 +32,9 @@ async def lifespan(app):
 
 
 app = FastAPI(title="ReliabilityML FD001", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app.include_router(dashboard_router)
+STATIC = Path(__file__).with_name("static")
+PUBLIC_GET_PATHS = frozenset(("/health", "/dashboard", "/dashboard/app.js", "/dashboard/style.css"))
 
 
 def reject(request: Request, status: int, category: str, detail: str):
@@ -42,7 +47,7 @@ async def identify_request(request: Request, call_next):
     request.state.request_id = uuid4().hex
     request.state.error_category = "none"
     try:
-        if request.method == "GET" and request.url.path == "/health":
+        if request.method == "GET" and request.url.path in PUBLIC_GET_PATHS:
             response = await call_next(request)
         else:
             try:
@@ -69,6 +74,15 @@ async def identify_request(request: Request, call_next):
         request.state.error_category = "internal_error"
         response = JSONResponse(status_code=500, content={"detail": "Internal server error"})
     response.headers["X-Request-ID"] = request.state.request_id
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
+        "img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    )
     category = request.state.error_category
     if category == "none" and response.status_code >= 400:
         category = "http_error"
@@ -159,6 +173,21 @@ def available_model(request: Request):
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+@app.get("/dashboard", include_in_schema=False)
+def dashboard_shell():
+    return FileResponse(STATIC / "index.html", media_type="text/html")
+
+
+@app.get("/dashboard/app.js", include_in_schema=False)
+def dashboard_script():
+    return FileResponse(STATIC / "app.js", media_type="application/javascript")
+
+
+@app.get("/dashboard/style.css", include_in_schema=False)
+def dashboard_styles():
+    return FileResponse(STATIC / "style.css", media_type="text/css")
 
 
 @app.get("/ready")

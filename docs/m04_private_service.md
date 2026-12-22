@@ -167,3 +167,33 @@ remain operator responsibilities; recovery verification remains Batch 2.
 The separate [operator recovery procedure](m04_recovery.md) documents the
 online-backup/new-destination-restore additions. It does not change Batch 1
 authentication, mandatory recording or the historical verification above.
+
+## M05 Dashboard Integration
+
+The approved private dashboard adds exactly three anonymous GET resources:
+`/dashboard`, `/dashboard/app.js` and `/dashboard/style.css`. They contain no
+private data or embedded credentials. This is the explicit M05 exception to
+the original health-only anonymous policy; other methods/paths remain private.
+All responses are `no-store`, `no-referrer`, `nosniff` and frame-denied, with a
+same-origin-only content security policy. No remote libraries/CDNs are used.
+
+Authenticated reads are `/dashboard/engines`, `/dashboard/engines/{engine_id}`
+and `/dashboard/events`. The first two use only the explicitly configured
+absolute `RELIABILITYML_FD001_TEST_PATH` pointing to `test_FD001.txt`, checking
+its pinned hash and strict schema on each request. No source-directory scan,
+training histories, RUL labels or fallback path is exposed. Source reads are
+capped at 8 MiB; observed prefixes at 303 rows and the configured inference
+history limit. Catalogue pages are capped at 100 engines.
+
+Event reads use an explicitly closed read-only/query-only SQLite connection,
+ownership/schema checks, keyset pagination (at most 100 rows) and a one-second
+query/lock budget. They do not initialize storage, create indexes, run model
+inference or write events. Filtering a large unindexed event table can hit the
+read budget and return `503`. Paths/raw model URIs and full endpoint inputs are
+not exposed; unknown historical provenance is labeled, not inferred.
+
+The browser key is only in memory and sent in `X-API-Key`, never URLs, cookies
+or browser storage. Lock aborts requests and invalidates callbacks before
+clearing private views. Browser extensions, developer tools and an operator's
+password manager remain outside application control. Nonlocal use still
+requires an approved TLS/private-network boundary; this is not a public demo.

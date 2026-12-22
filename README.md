@@ -39,6 +39,34 @@ key plus mandatory dedicated V2 SQLite storage. Follow
 [the current private-service contract](docs/m04_private_service.md); older
 API/Docker/monitoring examples below describe historical behavior.
 
+### Private Observation Dashboard
+
+With the private-service key, dedicated V2 database and approved RF48 export
+configured, set the observed source explicitly before starting the same API:
+
+```powershell
+$env:RELIABILITYML_FD001_TEST_PATH = "C:\Users\ikhwa\ReliabilityML\data\raw\test_FD001.txt"
+```
+
+Open `http://127.0.0.1:8000/dashboard`. The anonymous shell contains no private
+records. Enter the operator key in the masked field; the application keeps it
+only in page memory. Do not save it in a browser password manager. Select an
+official-test engine, an observed prefix ending at a valid cycle, and a sensor.
+Only **Predict selected prefix** submits inference and records an event.
+Lock clears the key, private views and pending responses; selecting another
+engine or prefix invalidates the displayed prediction. If a prediction request
+fails ambiguously, inspect event history before a manual retry.
+Lock/cancellation cannot undo a prediction already committed by the server.
+
+This is **NASA C-MAPSS simulated/replayed observed data**, not live telemetry.
+RUL is in operating cycles; sensor physical units are not established here.
+Prediction intervals remain **NOT CALIBRATED** and are not displayed. Event
+history cannot reconstruct an engine trajectory or prove historical artifact
+identity. Missing source, model or storage is an error, never fabricated data.
+No public recruiter-demo data, model comparison or monitoring panel is included
+in this dashboard batch. Retain the loopback/private-network boundary described
+in the private-service contract.
+
 Create and activate the dedicated Conda environment:
 
 ```bat
