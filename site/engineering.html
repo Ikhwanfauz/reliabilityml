@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engineering — ReliabilityML V2</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="brand">ReliabilityML<span>v2</span><small>Engineering &amp; Technical Depth</small></div>
+  <nav class="nav">
+    <button class="nav-toggle" aria-label="Menu" aria-expanded="false">☰</button>
+    <a href="index.html">Overview</a>
+    <a href="explore.html">Explore Demo</a>
+    <a href="engineering.html" style="border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.08)">Engineering</a>
+  </nav>
+</header>
+<main>
+  <section>
+    <p class="eyebrow">Engineering</p>
+    <h1>Architecture &amp; stack</h1>
+    <p class="intro-note">A concise technical summary of the ReliabilityML V2 local serving system, with links to supporting documentation and honest limitations.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Technical stack</h2>
+    <ul>
+      <li><strong>Model:</strong> RF48 — scikit-learn <code>RandomForestRegressor</code>, 48 features, serialized with skops</li>
+      <li><strong>API:</strong> FastAPI, authenticated (<code>X-API-Key</code>), localhost-only bind</li>
+      <li><strong>Storage:</strong> schema-2 SQLite, DELETE journal, <code>synchronous=FULL</code>, SHA-256-verified backup/restore</li>
+      <li><strong>Monitoring:</strong> versioned provenance, schema-2 events, controlled normal/shift replay (M06)</li>
+      <li><strong>Runtime:</strong> CPU affinity ≤4, bounded workers, disposable SQLite, lazy model loading</li>
+      <li><strong>Deployment:</strong> Docker, non-root user (10001), read-only model mount, named volume for SQLite persistence</li>
+    </ul>
+  </section>
+
+  <section class="panel">
+    <h2>Verified metrics (M02 Batch 2)</h2>
+    <div id="eval-summary"></div>
+    <p class="help">Champion results from <code>evidence/m02-a-batch2/evaluation.json</code> (official-test endpoints); cross-validation reference from <code>evidence/m02-b-batch2-v2-full/verification.json</code>. Descriptive reproductions — not independent validation.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Model identity (approved, pinned)</h2>
+    <div id="model-identity"></div>
+    <p class="help">Every export byte is validated against a pinned SHA-256 manifest before deserialization. No retraining, promotion, or modification.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Reproducible local deployment</h2>
+    <p>Build and run the private local container with Docker Compose:</p>
+    <pre style="background:#f4efe7;padding:12px 16px;border-radius:6px;font-size:13px;overflow-x:auto">cp .env.example .env
+# fill in RELIABILITYML_API_KEY, RELIABILITYML_V2_DB_HOST_DIR, RELIABILITYML_MODEL_HOST_DIR
+docker compose build
+docker compose up -d</pre>
+    <p class="help">Binds to <code>127.0.0.1:8000</code> only. API key supplied at runtime via <code>.env</code> — never committed. SQLite persists across container replacement via a named Docker volume. See <code>docs/m07_local_release.md</code> for the full operator runbook.</p>
+  </section>
+
+  <section class="warn-box">
+    <h2>Limitations &amp; honest claims</h2>
+    <ul>
+      <li>No live backend or public API is hosted by this showcase.</li>
+      <li>No production fault-detection or deployment claims are made.</li>
+      <li>Evaluation metrics are descriptive reproductions of previously examined official FD001 test results — not independent generalization.</li>
+      <li>Metrics are historical; no statistical significance established.</li>
+      <li>No cloud deployment, public tunnel, or externally exposed API under RM0.</li>
+      <li>V1 assets, M00–M06 evidence, and the MLflow registry are preserved unchanged.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Supporting documentation</h2>
+    <ul>
+      <li><a href="docs/m07_local_release.md">M07 Local Release Operator Runbook</a> (in repo)</li>
+      <li><a href="docs/m04_private_service.md">M04 Private Service Design</a> (in repo)</li>
+      <li><a href="docs/architecture.md">Architecture</a> (in repo)</li>
+      <li><a href="evidence/m02-a-batch2/evaluation.json">M02 Champion Evaluation</a> (in repo)</li>
+      <li><a href="evidence/m02-b-batch2-v2-full/verification.json">M02 CV Reference</a> (in repo)</li>
+    </ul>
+  </section>
+
+  <footer class="footer">
+    ReliabilityML V2 — engineering summary. All displayed numbers are recorded from verified M00–M07 artifacts.
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

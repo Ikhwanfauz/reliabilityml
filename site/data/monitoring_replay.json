@@ -1,0 +1,430 @@
+{
+  "schema_version": 1,
+  "disclaimer": "Simulated shift demonstration \u2014 not real telemetry, not fault evidence, not real-time inference. Sensor_2 offset applied to a static snapshot of engines 1-30 for illustrative purposes only.",
+  "model_identity": {
+    "model_name": "ReliabilityML-FD001-RUL",
+    "model_version": "2",
+    "model_id": "m-a1b25acf5e3b414c87b28db2e7d068d7",
+    "run_id": "76f8cec63df847fd9dd0889f2253f5c2",
+    "sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661"
+  },
+  "model_artifact_sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661",
+  "source": {
+    "dataset": "FD001",
+    "partition": "official_test",
+    "file": "test_FD001.txt",
+    "sha256": "3cda7109ce17bafb5443f2ac926cfcf88154b941b8c4cf95eb55d1ddd6f52851"
+  },
+  "reference": {
+    "engine_ids": [
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60
+    ],
+    "count": 30,
+    "selection": "last observed endpoint; engines 31-60"
+  },
+  "normal": {
+    "engine_ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30
+    ],
+    "count": 30,
+    "sensor_2_offset": 0.0,
+    "monitoring_run_id": "m08-showcase",
+    "alert_count": 0,
+    "total_columns": 18,
+    "state": "no_alert",
+    "items": [
+      {
+        "column": "setting_1",
+        "reference_mean": -0.0008633333333333334,
+        "current_mean": 0.0005900000000000001,
+        "shift_in_reference_std": 0.6044204183623023,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "setting_2",
+        "reference_mean": -2.6666666666666663e-05,
+        "current_mean": 5.333333333333333e-05,
+        "shift_in_reference_std": 0.26974807178819876,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_2",
+        "reference_mean": 642.8403333333333,
+        "current_mean": 642.6823333333334,
+        "shift_in_reference_std": 0.38472188365000154,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_3",
+        "reference_mean": 1592.7369999999999,
+        "current_mean": 1590.1823333333336,
+        "shift_in_reference_std": 0.3321558906851871,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_4",
+        "reference_mean": 1412.4759999999997,
+        "current_mean": 1408.8870000000002,
+        "shift_in_reference_std": 0.4063728799269507,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_6",
+        "reference_mean": 21.610000000000003,
+        "current_mean": 21.610000000000003,
+        "shift_in_reference_std": 0.0,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_7",
+        "reference_mean": 552.8810000000001,
+        "current_mean": 553.4683333333331,
+        "shift_in_reference_std": 0.6758183601456915,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_8",
+        "reference_mean": 2388.141,
+        "current_mean": 2388.1003333333333,
+        "shift_in_reference_std": 0.5663646784068416,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_9",
+        "reference_mean": 9062.137333333334,
+        "current_mean": 9061.963333333337,
+        "shift_in_reference_std": 0.0079476137235624,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_11",
+        "reference_mean": 47.66266666666666,
+        "current_mean": 47.512666666666675,
+        "shift_in_reference_std": 0.6137400995522101,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_12",
+        "reference_mean": 521.0310000000001,
+        "current_mean": 521.4863333333333,
+        "shift_in_reference_std": 0.5800029329765737,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_13",
+        "reference_mean": 2388.136333333334,
+        "current_mean": 2388.1020000000003,
+        "shift_in_reference_std": 0.4476188256572706,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_14",
+        "reference_mean": 8140.524333333335,
+        "current_mean": 8140.826666666666,
+        "shift_in_reference_std": 0.01666065856355305,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_15",
+        "reference_mean": 8.46609,
+        "current_mean": 8.439806666666666,
+        "shift_in_reference_std": 0.7711839015829446,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_17",
+        "reference_mean": 393.76666666666665,
+        "current_mean": 393.06666666666666,
+        "shift_in_reference_std": 0.48164630877266396,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_20",
+        "reference_mean": 38.715333333333334,
+        "current_mean": 38.806333333333335,
+        "shift_in_reference_std": 0.6224770230464562,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_21",
+        "reference_mean": 23.235670000000002,
+        "current_mean": 23.294423333333327,
+        "shift_in_reference_std": 0.5833915238440498,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "predicted_rul_cycles",
+        "reference_mean": 69.56033333333333,
+        "current_mean": 105.48633333333333,
+        "shift_in_reference_std": 0.7479753012783562,
+        "alert": false,
+        "unbounded": false
+      }
+    ]
+  },
+  "controlled_shift": {
+    "engine_ids": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30
+    ],
+    "count": 30,
+    "sensor_2_offset": 2.0885,
+    "sensor_2_offset_in_reference_std": 5.0,
+    "monitoring_run_id": "m08-showcase",
+    "alert_column": "sensor_2",
+    "alert_count": 1,
+    "total_columns": 18,
+    "state": "alert",
+    "sensor_2_shift_in_reference_std": 4.7008,
+    "sensor_2_alert": true,
+    "items": [
+      {
+        "column": "setting_1",
+        "reference_mean": -0.0008633333333333334,
+        "current_mean": 0.0005900000000000001,
+        "shift_in_reference_std": 0.6044204183623023,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "setting_2",
+        "reference_mean": -2.6666666666666663e-05,
+        "current_mean": 5.333333333333333e-05,
+        "shift_in_reference_std": 0.26974807178819876,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_2",
+        "reference_mean": 642.8403333333333,
+        "current_mean": 644.770868677793,
+        "shift_in_reference_std": 4.700754393505742,
+        "alert": true,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_3",
+        "reference_mean": 1592.7369999999999,
+        "current_mean": 1590.1823333333336,
+        "shift_in_reference_std": 0.3321558906851871,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_4",
+        "reference_mean": 1412.4759999999997,
+        "current_mean": 1408.8870000000002,
+        "shift_in_reference_std": 0.4063728799269507,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_6",
+        "reference_mean": 21.610000000000003,
+        "current_mean": 21.610000000000003,
+        "shift_in_reference_std": 0.0,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_7",
+        "reference_mean": 552.8810000000001,
+        "current_mean": 553.4683333333331,
+        "shift_in_reference_std": 0.6758183601456915,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_8",
+        "reference_mean": 2388.141,
+        "current_mean": 2388.1003333333333,
+        "shift_in_reference_std": 0.5663646784068416,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_9",
+        "reference_mean": 9062.137333333334,
+        "current_mean": 9061.963333333337,
+        "shift_in_reference_std": 0.0079476137235624,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_11",
+        "reference_mean": 47.66266666666666,
+        "current_mean": 47.512666666666675,
+        "shift_in_reference_std": 0.6137400995522101,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_12",
+        "reference_mean": 521.0310000000001,
+        "current_mean": 521.4863333333333,
+        "shift_in_reference_std": 0.5800029329765737,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_13",
+        "reference_mean": 2388.136333333334,
+        "current_mean": 2388.1020000000003,
+        "shift_in_reference_std": 0.4476188256572706,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_14",
+        "reference_mean": 8140.524333333335,
+        "current_mean": 8140.826666666666,
+        "shift_in_reference_std": 0.01666065856355305,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_15",
+        "reference_mean": 8.46609,
+        "current_mean": 8.439806666666666,
+        "shift_in_reference_std": 0.7711839015829446,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_17",
+        "reference_mean": 393.76666666666665,
+        "current_mean": 393.06666666666666,
+        "shift_in_reference_std": 0.48164630877266396,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_20",
+        "reference_mean": 38.715333333333334,
+        "current_mean": 38.806333333333335,
+        "shift_in_reference_std": 0.6224770230464562,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "sensor_21",
+        "reference_mean": 23.235670000000002,
+        "current_mean": 23.294423333333327,
+        "shift_in_reference_std": 0.5833915238440498,
+        "alert": false,
+        "unbounded": false
+      },
+      {
+        "column": "predicted_rul_cycles",
+        "reference_mean": 69.56033333333333,
+        "current_mean": 105.48633333333333,
+        "shift_in_reference_std": 0.7479753012783562,
+        "alert": false,
+        "unbounded": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Explore Demo — ReliabilityML V2</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="brand">ReliabilityML<span>v2</span><small>Explore Demo — Recorded Results Only</small></div>
+  <nav class="nav">
+    <button class="nav-toggle" aria-label="Menu" aria-expanded="false">☰</button>
+    <a href="index.html">Overview</a>
+    <a href="explore.html" style="border-color:rgba(255,255,255,.3);background:rgba(255,255,255,.08)">Explore Demo</a>
+    <a href="engineering.html">Engineering</a>
+  </nav>
+</header>
+<main>
+  <section>
+    <p class="eyebrow">Explore Demo</p>
+    <h1>Recorded RF48 RUL predictions</h1>
+    <p class="intro-note">Select a pre-verified engine/cycle example. Each prediction is a <span class="tag recorded">Recorded Result</span> — it was computed once by the pinned RF48 model during M07 Batch 1 runtime verification and exported as static data. No live inference runs here.</p>
+  </section>
+
+  <div id="demo-error" hidden class="warn-box">Demo data could not be loaded.</div>
+
+  <section class="panel">
+    <h2>Select an example</h2>
+    <div id="example-list" class="controls"></div>
+  </section>
+
+  <section id="demo-detail" hidden class="panel">
+    <h2>Engine <span id="sel-engine"></span> — cycle <span id="sel-cycle"></span></h2>
+    <div class="metric-card" style="flex-direction:row">
+      <div>
+        <div class="k">Recorded RUL prediction</div>
+        <div class="v recorded" id="sel-prediction">—</div>
+        <div class="help">Label: <span class="tag recorded">Recorded Result</span> — not a live prediction</div>
+      </div>
+    </div>
+
+    <div class="controls" style="margin-top:16px">
+      <div>
+        <div class="k">Engine ID</div>
+        <div class="v" id="show-engine">—</div>
+      </div>
+      <div>
+        <div class="k">Through cycle</div>
+        <div class="v" id="show-cycle">—</div>
+      </div>
+      <div>
+        <div class="k">Observed cycles</div>
+        <div class="v" id="show-observed">—</div>
+      </div>
+      <div>
+        <div class="k">Predicted RUL</div>
+        <div class="v" id="show-prediction">—</div>
+      </div>
+    </div>
+
+    <div class="chart-wrap">
+      <svg id="sensor-chart"></svg>
+    </div>
+
+    <table>
+      <thead><tr><th>Sensor</th><th>Reading</th></tr></thead>
+      <tbody id="sensor-table-body"></tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Model identity (recorded)</h2>
+    <div id="model-identity"></div>
+    <p class="help">Artifact validated byte-for-byte against pinned SHA-256 manifest before deserialization.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Monitoring: Normal vs Controlled Shift</h2>
+    <button type="button" id="toggle-monitoring">Show monitoring detail</button>
+    <div id="monitoring-summary"></div>
+    <section id="monitoring-detail" hidden class="panel">
+      <div id="monitoring-error" hidden class="warn-box">Monitoring data could not be loaded.</div>
+      <table>
+        <thead><tr><th>Column</th><th>Reference mean</th><th>Current mean</th><th>Shift (ref std)</th><th>Alert</th></tr></thead>
+        <tbody id="monitoring-table-body"></tbody>
+      </table>
+      <p class="help">Computed once from FD001 test data using the schema-2 monitoring contract. Reference: engines 31-60. Current: engines 1-30. Controlled shift applies a sensor_2 offset of 5.0 reference standard deviations to engines 1-30.</p>
+    </section>
+  </section>
+
+  <section class="notice">
+    <strong>What this is not:</strong> This is not live inference. No API call, no backend process, no model binary, and no database query happens on this page. All numbers are static, pre-verified recordings.
+  </section>
+
+  <footer class="footer">
+    ReliabilityML V2 — static portfolio demo. Navigate: <a href="index.html">Overview</a> · <a href="engineering.html">Engineering</a>
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
