@@ -50,7 +50,7 @@ li{margin:0 0 6px}
 table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
 th,td{border:1px solid var(--line);padding:8px 10px;text-align:left}
 th{background:var(--panel);color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.08em}
-.truncate{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.truncate{max-width:340px;overflow-wrap:anywhere;white-space:normal}
 .footer{border-top:1px solid var(--line);margin-top:34px;padding-top:20px;color:var(--muted);font-size:13px}
 .help{color:var(--muted);font-size:13px;margin:4px 0 12px}
 
