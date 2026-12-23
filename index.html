@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReliabilityML V2 — Predictive Maintenance Showcase</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="masthead">
+  <div class="brand">ReliabilityML<span>v2</span><small>Portfolio Showcase — Option C: Hybrid Showcase</small></div>
+  <nav class="nav">
+    <button class="nav-toggle" aria-label="Menu" aria-expanded="false">☰</button>
+    <a href="index.html">Overview</a>
+    <a href="explore.html">Explore Demo</a>
+    <a href="engineering.html">Engineering</a>
+  </nav>
+</header>
+<main>
+  <section>
+    <p class="eyebrow">Overview</p>
+    <h1>ReliabilityML V2</h1>
+    <p class="intro-note">A private, local-first predictive maintenance service for aircraft engine Remaining Useful Life (RUL) forecasting, built on NASA C-MAPSS FD001 data. This website is a <span class="tag static">static portfolio demo</span> — it shows recorded results only. It is not the live serving system and makes no production claims.</p>
+  </section>
+
+  <section class="panel">
+    <h2>The problem</h2>
+    <p>Aircraft turbofan engines degrade over time. Given a window of observed sensor readings and operational settings, the task is to estimate how many cycles remain before failure (RUL). ReliabilityML V2 serves a pinned <span class="tag recorded">RF48</span> Random Forest model with 48 features, CPU affinity bounded to 4 logical cores, schema-2 SQLite event storage, per-request authentication, and bounded background workers — all running locally behind <span class="tag static">Docker</span>.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Verified model metrics</h2>
+    <p>All numbers below come from verified M02 Batch 2 evaluations (descriptive reproductions of previously examined results, not independent validation). Champion results from <code>evidence/m02-a-batch2/evaluation.json</code>; cross-validation reference from <code>evidence/m02-b-batch2-v2-full/verification.json</code>.</p>
+    <div id="eval-summary"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Model identity (approved)</h2>
+    <div id="model-identity"></div>
+    <p class="help">Every export byte is validated against a pinned SHA-256 manifest before deserialization. The model artifact is never retrained, promoted, or modified.</p>
+  </section>
+
+  <section>
+    <h2>Try the recorded demo</h2>
+    <p class="help">Visit <a href="explore.html">Explore Demo</a> to select an engine and cycle and see the recorded RF48 RUL prediction with sensor-history visualization.</p>
+    <a href="explore.html" class="tag recorded" style="display:inline-block;margin-top:8px">Open Explore Demo</a>
+  </section>
+
+  <section>
+    <h2>Engineering notes</h2>
+    <p class="help">See <a href="engineering.html">Engineering</a> for the technical stack, architecture, Docker setup, security model, and honest limitations.</p>
+    <a href="engineering.html" class="tag recorded" style="display:inline-block;margin-top:8px">Open Engineering</a>
+  </section>
+
+  <footer class="footer">
+    ReliabilityML V2 — static portfolio demo. No live backend, no public API, no model binaries shipped here. All displayed numbers are recorded from verified M00–M07 artifacts.
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

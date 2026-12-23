@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "model_identity": {
+    "model_name": "ReliabilityML-FD001-RUL",
+    "model_version": "2",
+    "model_id": "m-a1b25acf5e3b414c87b28db2e7d068d7",
+    "run_id": "76f8cec63df847fd9dd0889f2253f5c2",
+    "sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661"
+  },
+  "model_artifact_sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661",
+  "source": {
+    "dataset": "FD001",
+    "partition": "official_test",
+    "file": "test_FD001.txt",
+    "sha256": "3cda7109ce17bafb5443f2ac926cfcf88154b941b8c4cf95eb55d1ddd6f52851"
+  },
+  "feature_count": 48,
+  "examples": [
+    {
+      "engine_id": 1,
+      "through_cycle": 31,
+      "observed_cycles": 31,
+      "predicted_rul_cycles": 180.89,
+      "sensors": {
+        "sensor_2": 642.58,
+        "sensor_3": 1581.22,
+        "sensor_4": 1398.91,
+        "sensor_6": 21.61,
+        "sensor_7": 554.42,
+        "sensor_8": 2388.08,
+        "sensor_9": 9056.4,
+        "sensor_11": 47.23,
+        "sensor_12": 521.79,
+        "sensor_13": 2388.06,
+        "sensor_14": 8130.11,
+        "sensor_15": 8.4024,
+        "sensor_17": 393.0,
+        "sensor_20": 38.81,
+        "sensor_21": 23.3552
+      },
+      "model_identity": {
+        "model_name": "ReliabilityML-FD001-RUL",
+        "model_version": "2",
+        "model_id": "m-a1b25acf5e3b414c87b28db2e7d068d7",
+        "run_id": "76f8cec63df847fd9dd0889f2253f5c2",
+        "sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661"
+      },
+      "model_artifact_sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661",
+      "source_dataset": "FD001",
+      "source_partition": "official_test",
+      "source_file": "test_FD001.txt",
+      "feature_count": 48
+    },
+    {
+      "engine_id": 5,
+      "through_cycle": 100,
+      "observed_cycles": 98,
+      "predicted_rul_cycles": 105.12,
+      "sensors": {
+        "sensor_2": 642.27,
+        "sensor_3": 1589.94,
+        "sensor_4": 1419.36,
+        "sensor_6": 21.61,
+        "sensor_7": 553.29,
+        "sensor_8": 2388.1,
+        "sensor_9": 9053.99,
+        "sensor_11": 47.46,
+        "sensor_12": 521.0,
+        "sensor_13": 2388.15,
+        "sensor_14": 8125.74,
+        "sensor_15": 8.4362,
+        "sensor_17": 394.0,
+        "sensor_20": 38.75,
+        "sensor_21": 23.4117
+      },
+      "model_identity": {
+        "model_name": "ReliabilityML-FD001-RUL",
+        "model_version": "2",
+        "model_id": "m-a1b25acf5e3b414c87b28db2e7d068d7",
+        "run_id": "76f8cec63df847fd9dd0889f2253f5c2",
+        "sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661"
+      },
+      "model_artifact_sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661",
+      "source_dataset": "FD001",
+      "source_partition": "official_test",
+      "source_file": "test_FD001.txt",
+      "feature_count": 48
+    },
+    {
+      "engine_id": 10,
+      "through_cycle": 200,
+      "observed_cycles": 192,
+      "predicted_rul_cycles": 122.67,
+      "sensors": {
+        "sensor_2": 643.0,
+        "sensor_3": 1589.5,
+        "sensor_4": 1398.99,
+        "sensor_6": 21.61,
+        "sensor_7": 552.88,
+        "sensor_8": 2388.11,
+        "sensor_9": 9060.88,
+        "sensor_11": 47.59,
+        "sensor_12": 521.82,
+        "sensor_13": 2388.08,
+        "sensor_14": 8141.91,
+        "sensor_15": 8.4194,
+        "sensor_17": 393.0,
+        "sensor_20": 38.79,
+        "sensor_21": 23.2956
+      },
+      "model_identity": {
+        "model_name": "ReliabilityML-FD001-RUL",
+        "model_version": "2",
+        "model_id": "m-a1b25acf5e3b414c87b28db2e7d068d7",
+        "run_id": "76f8cec63df847fd9dd0889f2253f5c2",
+        "sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661"
+      },
+      "model_artifact_sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661",
+      "source_dataset": "FD001",
+      "source_partition": "official_test",
+      "source_file": "test_FD001.txt",
+      "feature_count": 48
+    },
+    {
+      "engine_id": 20,
+      "through_cycle": 250,
+      "observed_cycles": 184,
+      "predicted_rul_cycles": 18.57,
+      "sensors": {
+        "sensor_2": 643.75,
+        "sensor_3": 1595.12,
+        "sensor_4": 1419.6,
+        "sensor_6": 21.61,
+        "sensor_7": 552.19,
+        "sensor_8": 2388.14,
+        "sensor_9": 9066.49,
+        "sensor_11": 48.13,
+        "sensor_12": 520.64,
+        "sensor_13": 2388.21,
+        "sensor_14": 8138.86,
+        "sensor_15": 8.469,
+        "sensor_17": 395.0,
+        "sensor_20": 38.35,
+        "sensor_21": 23.0242
+      },
+      "model_identity": {
+        "model_name": "ReliabilityML-FD001-RUL",
+        "model_version": "2",
+        "model_id": "m-a1b25acf5e3b414c87b28db2e7d068d7",
+        "run_id": "76f8cec63df847fd9dd0889f2253f5c2",
+        "sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661"
+      },
+      "model_artifact_sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661",
+      "source_dataset": "FD001",
+      "source_partition": "official_test",
+      "source_file": "test_FD001.txt",
+      "feature_count": 48
+    },
+    {
+      "engine_id": 50,
+      "through_cycle": 150,
+      "observed_cycles": 74,
+      "predicted_rul_cycles": 109.23,
+      "sensors": {
+        "sensor_2": 642.66,
+        "sensor_3": 1582.59,
+        "sensor_4": 1397.65,
+        "sensor_6": 21.61,
+        "sensor_7": 553.18,
+        "sensor_8": 2388.05,
+        "sensor_9": 9066.84,
+        "sensor_11": 47.5,
+        "sensor_12": 521.91,
+        "sensor_13": 2388.06,
+        "sensor_14": 8142.07,
+        "sensor_15": 8.4719,
+        "sensor_17": 393.0,
+        "sensor_20": 38.98,
+        "sensor_21": 23.291
+      },
+      "model_identity": {
+        "model_name": "ReliabilityML-FD001-RUL",
+        "model_version": "2",
+        "model_id": "m-a1b25acf5e3b414c87b28db2e7d068d7",
+        "run_id": "76f8cec63df847fd9dd0889f2253f5c2",
+        "sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661"
+      },
+      "model_artifact_sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661",
+      "source_dataset": "FD001",
+      "source_partition": "official_test",
+      "source_file": "test_FD001.txt",
+      "feature_count": 48
+    }
+  ]
+}

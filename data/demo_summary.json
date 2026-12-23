@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "model_identity": {
+    "model_name": "ReliabilityML-FD001-RUL",
+    "model_version": "2",
+    "model_id": "m-a1b25acf5e3b414c87b28db2e7d068d7",
+    "run_id": "76f8cec63df847fd9dd0889f2253f5c2",
+    "sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661"
+  },
+  "model_artifact_sha256": "437d2c985cfb9abaac766f9090c5edda622efedf542ce5efb82b8effd2faf661",
+  "champion_evaluation": {
+    "dataset": "FD001",
+    "partition": "official_test",
+    "description": "Champion RF48 model scored once on all 100 official FD001 test endpoints. Descriptive reproduction of previously examined results — not independent validation.",
+    "source": "evidence/m02-a-batch2/evaluation.json",
+    "endpoint_count": 100,
+    "mae": 20.581004155788474,
+    "rmse": 28.95797029459798,
+    "mean_signed_error": 11.078248738947694,
+    "metric_definitions": {
+      "mae": "Mean absolute error across all official test endpoints (cycles units)",
+      "rmse": "Root mean squared error across all official test endpoints (cycles units)",
+      "mean_signed_error": "Mean signed error (predicted - actual) across all official test endpoints (cycles units). Positive = overestimates remaining life. This is NOT mean squared error."
+    }
+  },
+  "cv_reference": {
+    "dataset": "FD001",
+    "description": "RF48 reference folded cross-validation results, 80 pooled endpoints across 3 folds. Descriptive reproduction of previously examined results — not independent validation.",
+    "source": "evidence/m02-b-batch2-v2-full/verification.json (rf48-reference model_comparison entry)",
+    "endpoint_count": 80,
+    "pooled_mae": 24.043822720202854,
+    "pooled_rmse": 33.69290936747111,
+    "pooled_mean_signed_error": 7.48456863261457,
+    "metric_definitions": {
+      "pooled_mae": "Mean absolute error across 80 pooled cross-validation fold endpoints (cycles units)",
+      "pooled_rmse": "Root mean squared error across 80 pooled cross-validation fold endpoints (cycles units)",
+      "pooled_mean_signed_error": "Mean signed error (predicted - actual) across 80 pooled cross-validation fold endpoints (cycles units). Positive = overestimates remaining life. This is NOT mean squared error."
+    }
+  },
+  "examples": [
+    {
+      "engine_id": 1,
+      "through_cycle": 31,
+      "predicted_rul_cycles": 180.89
+    },
+    {
+      "engine_id": 5,
+      "through_cycle": 100,
+      "predicted_rul_cycles": 105.12
+    },
+    {
+      "engine_id": 10,
+      "through_cycle": 200,
+      "predicted_rul_cycles": 122.67
+    },
+    {
+      "engine_id": 20,
+      "through_cycle": 250,
+      "predicted_rul_cycles": 18.57
+    },
+    {
+      "engine_id": 50,
+      "through_cycle": 150,
+      "predicted_rul_cycles": 109.23
+    }
+  ]
+}
