@@ -12,13 +12,13 @@ ReliabilityML V2 is a private, local-first predictive maintenance service that e
 
 ## Project Preview
 
-The following are genuine project captures from V2 verification. No application screenshots are fabricated.
+These project captures include historical development evidence and the V2 static showcase. The captions distinguish their scope; the API capture does not establish authenticated V2 execution.
 
 ![ReliabilityML V2 Overview — verified model metrics](docs/images/reliabilityml-v2-hero.png)
 
-**Local API prediction.** FD001 test engine 1 at observed cycle 31 returned a predicted RUL of 180.89 cycles through the authenticated local API.
+**Historical API prediction capture.** The image shows FD001 test engine 1 at observed cycle 31 returning 180.89 predicted RUL cycles. It is unchanged from the V1-era screenshot first committed at `3f333d35`; the server identity and authentication state of that capture are unverified. See the [Gate 1 QC note](docs/release_qc_gate1.md).
 
-![Local API prediction result showing 180.89 predicted RUL cycles](docs/images/api-prediction.png)
+![Historical API prediction result showing 180.89 predicted RUL cycles](docs/images/api-prediction.png)
 
 **MLflow model registry.** Version 2 uses 48 features and carries the `champion` alias.
 
@@ -179,23 +179,32 @@ RF48 (48 features, `min_samples_leaf=3`) recorded the lowest grouped-CV endpoint
 
 ## Reproducible Quick Start
 
-### 1. Source-code testing (no model or FD001 data required)
+### 1. Portable source-code testing (no model or FD001 data required)
 
-The test suite uses small fixtures and does not need the downloaded FD001 data or a local MLflow model.
+The portable selection uses small fixtures and tracked manifests/evidence. It does not require downloaded FD001 data, a local MLflow model, untracked historical execution state, or the separate TensorFlow environment. Use Python 3.11.17, the frozen dependency constraints and Node 22 (required by the DOM tests).
 
 ```powershell
-# Create and activate the dedicated Conda environment
-conda env create -f environment.yml
-conda activate reliabilityml
+# Create a fresh portable-test environment; retain existing operator environments
+conda create -n reliabilityml-ci python=3.11.17 pip
+conda activate reliabilityml-ci
 
-# Install the package in editable mode
-python -m pip install --no-deps -e .
+# Install the same constrained package and pinned test tools used by CI
+python -m pip install -c configs/model_constraints.txt -e . "pytest==9.1.1" "httpx2==2.16.0" "skops==0.16.0"
 
-# Run the test suite
-python -m pytest -q
+# Run the portable selection (Node 22 must already be available)
+$env:PYTHONPATH = "$PWD\src"
+python -B -m pytest -q -ra --strict-markers -p no:cacheprovider -m "not local_evidence and not isolated_runtime"
 ```
 
-CI runs the same pytest plus a Docker image build on pushes/pull requests to `main`; CI verifies the image builds but does not deploy.
+CI runs this selection and a dependent Docker image build on pushes to `main` and `upgrade/v2`, and on pull requests targeting either branch. CI verifies the image builds; it does not deploy. Keep disposable test storage outside the repository; Windows may require a short external temporary path.
+
+**50 local-only cases remain available:** 49 `local_evidence` cases require original historical claims, budgets or receipts, and one `isolated_runtime` case requires the separately provisioned `reliabilityml-tf` environment. With those verified assets and environments available, select them explicitly:
+
+```powershell
+python -B -m pytest -q -ra --strict-markers -p no:cacheprovider -m "local_evidence or isolated_runtime"
+```
+
+An unfiltered pytest invocation still includes every test. Missing or corrupt local assets must fail the selected verification; do not fabricate receipts or recreate consumed budgets. Existing platform and real-model parity skips remain in force. Portable CI success does not verify the local-only checks; their per-test classification is recorded in [docs/development_history.md](docs/development_history.md).
 
 ### 2. Model inference (requires external artifacts)
 
@@ -266,6 +275,7 @@ Verified local result: FD001 test engine 1 at observed cycle 31 → predicted RU
 
 | Suite | Result | Notes |
 | --- | --- | --- |
+| Portable GitHub Actions, Ubuntu (2026-12-28) | 1,091 passed, 10 skipped, 50 deselected | [Verified run at `08bf185`](https://github.com/Ikhwanfauz/reliabilityml/actions/runs/52203030800); Docker build also passed; local-only cases excluded |
 | Focused private-service / storage / monitoring / API hardening / config / model runtime / serving trust / parity | 194 passed, 1 skipped (2026-12-22) | Skip requires Windows symlink privileges; four logical CPUs |
 | M06 monitoring verification | 344 passed, 1 skipped | Provenance, model binding, boundaries, recovery, private API semantics |
 | M07 lifecycle rehearsal | 20 passed | Real-export rehearsal `slot-a → slot-b → slot-a`, max prediction difference 0 cycles |
@@ -278,7 +288,7 @@ Safeguards and evidence:
 - Prediction success requires a committed event; failures return `503` with no result. Schema/version/ownership mismatches, unexpected objects, and WAL databases are refused without automatic conversion. Unowned historical tables are never adopted or migrated.
 - Model trust: every export byte validated against a pinned SHA-256 manifest before deserialization; restricted skops types only; arbitrary model code not used.
 - Bounded execution: Windows Job Object containment, four-CPU affinity, computational thread-pool limits, per-case timeouts, descendant-process cleanup, monitoring-only memory (no enforced cap).
-- Tests use disposable scratch databases and temporary directories; real V1 databases, MLflow state, the champion export, and historical evidence are never written or migrated. No full regression was run.
+- Tests use disposable scratch databases and temporary directories; real V1 databases, MLflow state, the champion export, and historical evidence are never written or migrated. The portable regression result above excludes local-only verification and retains explicit platform/asset skips.
 
 ---
 
@@ -308,9 +318,9 @@ Deeper technical material and preserved history:
 - [docs/cloud_run_plan.md](docs/cloud_run_plan.md) — historical Cloud Run trial record (cleaned up; no active endpoint).
 - [docs/m02-e-findings.md](docs/m02-e-findings.md) — explainability and uncertainty findings (uncertainty NOT CALIBRATED).
 - [docs/evaluation/](docs/evaluation/) — FD001 foundation protocol, optimization, ablation, runner, deep-learning, and FD003 deep-learning protocol documents.
-- [evidence/](evidence/) — M02 batch evidence and verification artifacts (excluded from Git in part; see `.gitignore`).
+- [evidence/](evidence/) — tracked M02 batch evidence and verification artifacts. Additional claims, budgets and partial results may exist locally as untracked files; `.gitignore` does not blanket-exclude historical evidence. Review an explicit finalized-file allowlist before any evidence commit.
 
-Earlier experiments (V0–V7) and prior README content are preserved in `docs/development_history.md` and Git history; V1 assets, M00–M06 evidence, and the MLflow registry are preserved unchanged.
+Earlier experiments (V0–V7) and prior README content are preserved in `docs/development_history.md` and Git history. The [Gate 1 QC note](docs/release_qc_gate1.md) records a pre-existing indentation-only V1 working-tree exception; this remediation does not edit V1, historical evidence or the MLflow registry.
 
 ---
 

@@ -21,3 +21,20 @@ local_models/
 monitoring.db*
 gha-creds-*.json
 .env
+
+# Gate 1: root-level operator secrets; keep the reviewed environment template.
+/.env.*
+!/.env.example
+/credentials.json
+/service-account*.json
+
+# Specific local review/runtime artifacts, not historical result receipts.
+/ReliabilityML-V2-README-Review.zip
+/events.sqlite3
+/events.sqlite3-journal
+/events.sqlite3-wal
+/events.sqlite3-shm
+/evidence/m02-b-execution.lock
+
+# Claims, budgets, partial results and finalized evidence remain visible for
+# explicit review. Do not add a blanket evidence/ or JSON exclusion.
