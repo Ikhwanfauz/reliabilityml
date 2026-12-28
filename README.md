@@ -40,6 +40,12 @@ The following are genuine project captures from V2 verification. No application 
 
 ---
 
+### Software Engineering Perspective
+
+Beyond model experimentation, ReliabilityML V2 demonstrates the engineering of a maintainable inference service: authenticated REST APIs, input validation, transactional event persistence, explicit failure handling, automated testing, and containerized deployment. The architecture separates ML development, private serving, persistent storage, and public presentation, making their responsibilities and operational boundaries clear.
+
+---
+
 ## System Architecture
 
 The diagram below separates the **private local serving boundary** (authenticated API + V2 storage + model export) from the **public static showcase boundary** (GitHub Pages, recorded results only, no live inference).
