@@ -154,7 +154,66 @@ The smoke script sends the observed history of FD001 test engine 1 to `POST /pre
 
 ## V6 continuous integration
 
-The GitHub Actions workflow in `.github/workflows/ci.yml` installs the project with Python 3.11 and runs pytest on pushes and pull requests to `main`. After tests pass, a separate job builds the API Docker image. The tests use small fixtures, so CI does not need the downloaded FD001 data or a local MLflow model. CI verifies that the image builds; it does not deploy the service.
+The GitHub Actions workflow in `.github/workflows/ci.yml` uses Python 3.11.17,
+`configs/model_constraints.txt`, pinned pytest/httpx2/skops and Node 22 for DOM
+tests. It runs on pushes and pull requests to `main` and `upgrade/v2`. The test
+job verifies the V2 import path and approved configuration bytes before running
+portable tests; a separate dependent job builds the API image. CI does not
+deploy, train, create evaluation claims or acquire historical assets.
+
+The portable command is:
+
+```sh
+python -B -m pytest -q -ra --strict-markers -p no:cacheprovider -m "not local_evidence and not isolated_runtime"
+```
+
+Keep pytest storage outside the repository: V2 deliberately rejects databases
+inside project/historical stores. CI uses `RUNNER_TEMP`; local Windows runs may
+use a short, disposable external `--basetemp` path to avoid host path limits.
+
+Markers are registered in `tests/conftest.py` and applied only to individual
+tests. No modules are excluded. All unmarked API, feature, metric, leakage,
+mocked orchestration, timeout, budget, tampering and provenance tests remain
+enabled, including checks against tracked immutable manifests/evidence.
+Existing platform and real-model parity skip conditions remain unchanged.
+
+`local_evidence` identifies these original-asset checks (49 parameterized
+cases):
+
+| Test file | Individual marked tests | Cases | Required original assets |
+| --- | --- | ---: | --- |
+| `test_dashboard_evidence.py` | `test_existing_evidence_scopes_counts_and_redaction`, `test_query_paths_ignored_and_exact_allowlist_only`, `test_invalid_fd003_is_unavailable_without_cross_pooling`, `test_invalid_context_isolated` | 20 | Full FD003 and continuation case receipts |
+| `test_fd003_continue.py` | `test_continue_verify_original_full_cases`, `test_continue_tampered_original_case_rejected`, `test_continue_nonpass_original_case_rejected`, `test_continue_symlink_original_case_rejected`, `test_full_continue_interrupted_full_phase_cannot_be_reused`, `test_real_continuation_preflight_selects_finalized_attempt_3`, `test_real_continuation_preflight_rejects_bad_attempt_3_receipts`, `test_real_continuation_preflight_rejects_changed_current_binding`, `test_new_continuation_namespace_preserves_consumed_attempt` | 24 | Original interrupted full phase, Attempt 3 pilot and consumed continuation claims/budgets/receipts |
+| `test_fd003_runner.py` | `test_attempt_1_reference_verifies_raw_bytes_and_exact_file_set`, `test_attempt_2_namespace_binding_claim_and_shared_lock`, `test_attempt_2_read_phase_fails_closed_for_corrupt_expired_interrupted_and_changed_anchor`, `test_run_attempt_2_pilot_is_isolated_bound_and_does_not_unlock_full`, `test_worker_attempt_2_uses_attempt_id_and_bound_reference` | 5 | Original immutable Attempt 1 claim, budget and failure receipt |
+
+`isolated_runtime` marks only
+`test_dl_runner.py::test_actual_tensorflow_environment_reads_synthetic_arrays_without_tf_or_pandas`.
+It requires the existing separate `reliabilityml-tf` interpreter to read
+synthetic arrays. Portable CI does not install TensorFlow or replace this
+cross-environment check with a mock.
+
+With the verified original assets and separate environment available, local
+verification remains executable without changing tests:
+
+```sh
+python -B -m pytest -q -ra --strict-markers -p no:cacheprovider -m "local_evidence or isolated_runtime"
+```
+
+An unfiltered pytest invocation still includes every test. Missing or corrupted
+assets must fail the opted-in checks; no automatic asset download, fabricated
+receipt, blanket skip or provenance/runtime bypass is provided. Real-model
+parity still requires its existing explicit environment configuration. Portable
+CI passing is not proof of historical evaluation integrity, real-model parity,
+TensorFlow compatibility or Windows Job Object containment on Ubuntu. Keep
+those verification results separate and retain all original budgets/evidence.
+
+The one-path `.gitattributes` rule checks out
+`configs/evaluation/fd001-optimization-v1.json` with its approved CRLF bytes on
+all platforms. Its SHA-256 must remain
+`30b1b8eaf08bc30fa187b8fa898cb138aab3dd6bdc9f124ff4360674d92709ca`.
+The config, pinned raw-byte hash and frozen runtime/source guards are unchanged;
+do not replace the hash with an LF hash or normalize other evidence files.
+The workflow publishes JUnit results and reports deselection/skip counts.
 
 ---
 

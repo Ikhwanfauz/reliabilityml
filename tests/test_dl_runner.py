@@ -239,6 +239,7 @@ def test_missing_worker_environment_preflight_cannot_allocate(tmp_path, monkeypa
     assert not (tmp_path/'evidence').exists()
 
 
+@pytest.mark.isolated_runtime
 def test_actual_tensorflow_environment_reads_synthetic_arrays_without_tf_or_pandas(tmp_path):
     arrays, _, identity = payload();binding={'phase':'full'}
     digest=dl.write_transfer(tmp_path,dl.selected_arrays(arrays,'gru32','full'),binding,'gru32',1,identity)

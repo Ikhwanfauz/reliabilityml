@@ -20,18 +20,33 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.11.17"
+
+      - name: Set up Node for DOM regression tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
       - name: Install project and test dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e . "pytest>=9,<10" "httpx2>=2,<3"
+          python -m pip install -c configs/model_constraints.txt -e . "pytest==9.1.1" "httpx2==2.16.0" "skops==0.16.0"
 
-      - name: Run tests
-        run: python -m pytest -q
+      - name: Verify approved configuration checkout bytes
+        run: python -c "import hashlib, pathlib; p = pathlib.Path('configs/evaluation/fd001-optimization-v1.json'); actual = hashlib.sha256(p.read_bytes()).hexdigest(); assert actual == '30b1b8eaf08bc30fa187b8fa898cb138aab3dd6bdc9f124ff4360674d92709ca', actual; print('Approved CRLF configuration:', actual)"
 
       - name: Verify V2 import path
         run: python -c "import reliabilityml, os; p = os.path.realpath(reliabilityml.__file__); w = os.getcwd(); assert w in p, 'Resolved to ' + p + ', expected under ' + w; print('V2 import OK:', p)"
+
+      - name: Run portable tests
+        run: python -B -m pytest -q -ra --strict-markers -p no:cacheprovider -m "not local_evidence and not isolated_runtime" --basetemp="${RUNNER_TEMP}/reliabilityml-pytest" --junitxml="${RUNNER_TEMP}/reliabilityml-pytest.xml"
+
+      - name: Publish portable test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portable-pytest-results
+          path: ${{ runner.temp }}/reliabilityml-pytest.xml
+          if-no-files-found: ignore
 
   build:
     needs: test

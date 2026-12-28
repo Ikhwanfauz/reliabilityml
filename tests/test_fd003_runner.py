@@ -4285,6 +4285,7 @@ def install_attempt_1_anchors(root):
     return out, evidence / runner.ATTEMPT_1_CLAIM
 
 
+@pytest.mark.local_evidence
 def test_attempt_1_reference_verifies_raw_bytes_and_exact_file_set(tmp_path, monkeypatch):
     expected = {
         "namespace": runner.ATTEMPT_1_DIRECTORY,
@@ -4339,6 +4340,7 @@ def test_attempt_1_reference_verifies_raw_bytes_and_exact_file_set(tmp_path, mon
     assert (out / "lstm32-f1.json").read_bytes() == original_failure
 
 
+@pytest.mark.local_evidence
 def test_attempt_2_namespace_binding_claim_and_shared_lock(tmp_path, monkeypatch):
     out1, claim1 = install_attempt_1_anchors(tmp_path)
     monkeypatch.setattr(runner, "ROOT", tmp_path)
@@ -4401,6 +4403,7 @@ def test_attempt_2_namespace_binding_claim_and_shared_lock(tmp_path, monkeypatch
     assert not full_out.exists() and not full_claim.exists()
 
 
+@pytest.mark.local_evidence
 def test_attempt_2_read_phase_fails_closed_for_corrupt_expired_interrupted_and_changed_anchor(
     tmp_path, monkeypatch,
 ):
@@ -4479,6 +4482,7 @@ def test_attempt_2_read_phase_fails_closed_for_corrupt_expired_interrupted_and_c
                 runner.read_phase(binding, worker_key=worker_key, clock=lambda: 1000.0)
 
 
+@pytest.mark.local_evidence
 def test_run_attempt_2_pilot_is_isolated_bound_and_does_not_unlock_full(
     tmp_path, monkeypatch,
 ):
@@ -4607,6 +4611,7 @@ def test_run_case_worker_attempt_2_propagates_attempt_id_in_spec_only(tmp_path, 
     assert list(out.glob("scratch-*")) == []
 
 
+@pytest.mark.local_evidence
 def test_worker_attempt_2_uses_attempt_id_and_bound_reference(tmp_path, monkeypatch):
     install_attempt_1_anchors(tmp_path)
     base = {"tensorflow_interpreter_sha256": legacy.byte_hash(sys.executable)}

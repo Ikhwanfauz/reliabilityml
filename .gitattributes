@@ -1,0 +1,2 @@
+# This configuration's approved raw-byte SHA-256 binds its original CRLF form.
+/configs/evaluation/fd001-optimization-v1.json text eol=crlf

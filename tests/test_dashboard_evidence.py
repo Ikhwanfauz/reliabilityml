@@ -56,6 +56,7 @@ def _change(snapshots, source_id, change, rehash=True):
         snapshots[verifier_id] = json.dumps(verifier).encode()
 
 
+@pytest.mark.local_evidence
 def test_existing_evidence_scopes_counts_and_redaction(client):
     response = client.get("/dashboard/evidence")
     assert response.status_code == 200
@@ -101,6 +102,7 @@ def test_authentication_precedes_source_reads(client, monkeypatch, headers):
     reader.assert_not_called()
 
 
+@pytest.mark.local_evidence
 def test_query_paths_ignored_and_exact_allowlist_only(client, monkeypatch):
     original = module._read_source
     reader = Mock(wraps=original)
@@ -129,6 +131,7 @@ def test_query_paths_ignored_and_exact_allowlist_only(client, monkeypatch):
     lambda data: data["zero_clipped"].update(mean_signed_error=float("nan")),
     lambda data: data["zero_clipped"].update(mae=True),
 ])
+@pytest.mark.local_evidence
 def test_invalid_fd003_is_unavailable_without_cross_pooling(client, monkeypatch, mutation):
     snapshots = _snapshots()
     _change(snapshots, f"{module._D}/lstm32-f1.json", mutation)
@@ -148,6 +151,7 @@ def test_invalid_fd003_is_unavailable_without_cross_pooling(client, monkeypatch,
     (f"{module._C}/summary.json", lambda d: d.update(phase="pilot"), True, 2),
     (f"{module._C}/summary.json", lambda d: d.update(extra="changed"), False, 2),
 ])
+@pytest.mark.local_evidence
 def test_invalid_context_isolated(client, monkeypatch, target, mutation, rehash, index):
     snapshots = _snapshots()
     _change(snapshots, target, mutation, rehash)

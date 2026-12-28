@@ -73,6 +73,7 @@ def test_continue_phase_binding_rejects_wrong_or_missing_pilot(monkeypatch):
             runner.phase_binding(base, "full-continue", reviewed)
 
 
+@pytest.mark.local_evidence
 def test_continue_verify_original_full_cases():
     result = runner.verify_original_full_cases()
     assert set(result.keys()) == {"lstm32-f1", "gru32-f1", "rf-matched-f1", "lstm32-f2"}
@@ -120,6 +121,7 @@ def _copy_original_full_to_tmp(tmp_path):
     return dest
 
 
+@pytest.mark.local_evidence
 def test_continue_tampered_original_case_rejected(tmp_path, monkeypatch):
     """Tampering one original full-phase case receipt must reject verification."""
     out = _copy_original_full_to_tmp(tmp_path)
@@ -131,6 +133,7 @@ def test_continue_tampered_original_case_rejected(tmp_path, monkeypatch):
         runner.verify_original_full_cases()
 
 
+@pytest.mark.local_evidence
 def test_continue_nonpass_original_case_rejected(tmp_path, monkeypatch):
     """A non-PASS original full case must reject verification."""
     out = _copy_original_full_to_tmp(tmp_path)
@@ -145,6 +148,7 @@ def test_continue_nonpass_original_case_rejected(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlink creation requires admin privileges on Windows")
+@pytest.mark.local_evidence
 def test_continue_symlink_original_case_rejected(tmp_path, monkeypatch):
     """A symlinked original full-phase case must reject verification."""
     out = _copy_original_full_to_tmp(tmp_path)
@@ -194,6 +198,7 @@ def test_full_continue_cli_review_pilot_sha_propagation(tmp_path, monkeypatch, c
             runner.phase_binding(base, "full-continue", reviewed)
 
 
+@pytest.mark.local_evidence
 def test_full_continue_interrupted_full_phase_cannot_be_reused(tmp_path, monkeypatch):
     """Interrupted full phase cannot be reactivated, reset or reused via create_phase."""
     monkeypatch.setattr(runner, "ROOT", tmp_path)
@@ -277,6 +282,7 @@ def real_continuation_preflight(tmp_path, monkeypatch):
     }
 
 
+@pytest.mark.local_evidence
 def test_real_continuation_preflight_selects_finalized_attempt_3(real_continuation_preflight):
     state = real_continuation_preflight
     evidence = runner.ROOT / "evidence"
@@ -309,6 +315,7 @@ def test_real_continuation_preflight_selects_finalized_attempt_3(real_continuati
     "lstm32-f1.json", "gru32-f1.json", "rf-matched-f1.json",
 ])
 @pytest.mark.parametrize("change", ["missing", "tampered"])
+@pytest.mark.local_evidence
 def test_real_continuation_preflight_rejects_bad_attempt_3_receipts(real_continuation_preflight, name, change):
     state = real_continuation_preflight
     target = state["claim"] if name == "claim" else state["pilot"] / name
@@ -330,6 +337,7 @@ def test_real_continuation_preflight_rejects_bad_attempt_3_receipts(real_continu
 
 
 @pytest.mark.parametrize("field", ["source_sha256", "tensorflow_runtime", "review"])
+@pytest.mark.local_evidence
 def test_real_continuation_preflight_rejects_changed_current_binding(real_continuation_preflight, field):
     state = real_continuation_preflight
     reviewed = A3_FINALIZED_SHA256
@@ -349,6 +357,7 @@ def test_real_continuation_preflight_rejects_changed_current_binding(real_contin
     state["forbidden"].assert_not_called()
 
 
+@pytest.mark.local_evidence
 def test_new_continuation_namespace_preserves_consumed_attempt(real_continuation_preflight):
     state = real_continuation_preflight
     evidence = runner.ROOT / "evidence"
