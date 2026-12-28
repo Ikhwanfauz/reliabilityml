@@ -2,9 +2,9 @@ name: Python tests and Docker build
 
 on:
   push:
-    branches: [main]
+    branches: [main, upgrade/v2]
   pull_request:
-    branches: [main]
+    branches: [main, upgrade/v2]
 
 permissions:
   contents: read
